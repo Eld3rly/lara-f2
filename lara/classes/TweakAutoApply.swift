@@ -73,19 +73,30 @@ extension TweakProfileStore {
                 })
                 return
             }
-            status(L("Initializing RemoteCall…"))
-            mgr.rcinit(process: "SpringBoard", migbypass: false) { ok in
-                DispatchQueue.main.async {
-                    guard ok else {
+            func startRC(attempt: Int) {
+                status(attempt > 1 ? L("Retrying RemoteCall…") : L("Initializing RemoteCall…"))
+                mgr.rcinit(process: "SpringBoard", migbypass: false) { ok in
+                    DispatchQueue.main.async {
+                        if ok {
+                            poll({ mgr.rcready && mgr.sbProc != nil && !(mgr.sbProc?.isBroken ?? true) },
+                                 timeout: 20, next: { applyNow() }, failed: {
+                                fail(mgr.rcLastError ?? "RemoteCall session is not ready")
+                            })
+                            return
+                        }
+                        if attempt < 2 {
+                            // The failed target thread is now blacklisted; the
+                            // next attempt selects another candidate.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                                startRC(attempt: attempt + 1)
+                            }
+                            return
+                        }
                         fail(mgr.rcLastError ?? "RemoteCall initialization failed")
-                        return
                     }
-                    poll({ mgr.rcready && mgr.sbProc != nil && !(mgr.sbProc?.isBroken ?? true) },
-                         timeout: 20, next: { applyNow() }, failed: {
-                        fail(mgr.rcLastError ?? "RemoteCall session is not ready")
-                    })
                 }
             }
+            startRC(attempt: 1)
         }
 
         func ensureSystem() {
