@@ -791,3 +791,4 @@
 "No saved logs yet" = "尚無已儲存的日誌";
 "Showing last %d KB · total %d KB — use Share for full logs" = "顯示最後 %d KB · 共 %d KB — 使用分享取得完整日誌";
 "Total %d KB on disk (multiple sessions)" = "磁碟上共 %d KB（多次工作階段）";
+"Maintained and integrated by Eld3rly: the base lara-f2 project, Terminus runtime, device fixes and community fork patches below were connected and unified into Better lara-f2." = "由 Eld3rly 維護並整合：將基礎 lara-f2 專案、Terminus 執行環境、裝置修復及以下社群分支補丁連接並統一為 Better lara-f2。";

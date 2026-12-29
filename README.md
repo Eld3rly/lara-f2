@@ -28,9 +28,11 @@ toolbox into a profile-driven, data-only ANE F2 plane-ID kernel R/W tool for iOS
 
 The project started from **Ping-2o's lara-f2 codebase** — huge thanks to Ping-2o for the
 signed-profile architecture, the libkrw F2 backend integration, and the foundation this fork
-builds on. **Better lara-f2 is maintained by [Eld3rly](https://github.com/Eld3rly)** and
-continues development from there: Terminus integration, MTE/wide-VA hardening, device and
-tweak fixes, diagnostics, and release builds.
+builds on. **Better lara-f2 is maintained and integrated by
+[Eld3rly](https://github.com/Eld3rly)**: he connected and unified the base lara-f2 project,
+the Terminus runtime, device-support fixes, and the community fork patches credited below
+into one build, and continues improving it from there — Terminus integration, MTE/wide-VA
+hardening, device and tweak fixes, diagnostics, and release builds.
 
 ### What Better lara-f2 adds
 
@@ -218,11 +220,12 @@ scripts/, lara.xcodeproj        build files
 
 ### Better lara-f2
 
-- **Eld3rly** — [github.com/Eld3rly](https://github.com/Eld3rly), **maintainer of Better
-  lara-f2**: Terminus Beta-5 integration on signed profiles, iPhone18.x / iOS 27.0.1 MTE and
-  wide-VA carrier fixes, 3 App Bypass via `containermanagerd`, RemoteCall/LRU/serialization
-  and lifecycle fixes, TweakLoader/Cyanide/Cylinder/Gravity/IconShapes fixes, profile
-  diagnostics, build/CI maintenance, and release builds.
+- **Eld3rly** — [github.com/Eld3rly](https://github.com/Eld3rly), **maintainer and integrator
+  of Better lara-f2**: connected and unified the base lara-f2 project, Terminus Beta-5
+  runtime, iPhone18.x / iOS 27.0.1 MTE and wide-VA carrier fixes, 3 App Bypass via
+  `containermanagerd`, RemoteCall/LRU/serialization and lifecycle fixes,
+  TweakLoader/Cyanide/Cylinder/Gravity/IconShapes fixes, profile diagnostics, device-support
+  fixes and community fork patches, build maintenance, and release builds.
 
 ### Base project & upstream
 
@@ -267,12 +270,24 @@ scripts/, lara.xcodeproj        build files
   notice: `lara/classes/cylinder/NOTICE_Cylinder.txt`. Live SpringBoard per-frame Lua
   animation remains limited by the current RemoteCall-only primitives.
 - **Community fork fixes** — thanks to the lara-f2 fork authors whose fixes were studied or
-  adapted for Better lara-f2, including `charlesqin7` (MTE IOMachPort unwrap/vtable guard),
-  `Furiri443` (A14/39-bit clone rotation & PTOV cache, VFS growth), `lxreeeeeeeeenz`
-  (bounded MTE resume retry), `remontsuri` / `lxreeeeeeeeenz` (RemoteCall shmem LRU),
-  `da-vinci-noob` (RemoteCall serialization), `IPPYZ` / `aidasjurk` (HomePreview Swift 6.2
-  type-check fix), `CHAMALY` (profile rejection reason), `RyoKamui` (APFS parent namecache),
-  and `jacobyz211` (Dock grid fix).
+  adapted and unified into Better lara-f2:
+  - `charlesqin7` — MTE IOMachPort unwrap / IOUserClient vtable guard;
+  - `TomerGamerTV` — arm64e.x1 PAC / wide-VA IPC fixes, CpuDatap validation and shared-cache
+    slide translation;
+  - `ossieandco` — arm64e.x1 support, shared-page target copy and RemoteCall thread-exit
+    safety;
+  - `Furiri443` — A14/39-bit clone rotation, PTOV cache, VFS overwrite growth and multi-session
+    log history;
+  - `cool3401` — iPad 9 / A13 `kread64` retries and OTA launchd RemoteCall fallback;
+  - `lxreeeeeeeeenz` — bounded MTE resume retry and RemoteCall shmem cache work;
+  - `remontsuri` — RemoteCall shmem page-cache LRU eviction;
+  - `da-vinci-noob` — RemoteCall call serialization;
+  - `IPPYZ` / `aidasjurk` — HomePreview Swift 6.2 type-check fixes;
+  - `CHAMALY` — signed-profile rejection reason in UI and logs;
+  - `RyoKamui` — APFS parent-namecache path resolution;
+  - `jacobyz211` — Cyanide Beta 6 SBCustomizer, Drag Coefficient, journal undo and Dock grid
+    fixes;
+  - `cudatuda` — APFS immutable/internal flag clearing for 3 App Bypass.
 - **libkrw** — libkrw-style kernel R/W API conventions.
 - **CVE-2026-132412** — public decmpfs uninitialized-page leak writeup
   (<https://willenborg.dev/blog/missed-a-spot/>), used as a KASLR slide oracle where the

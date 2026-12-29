@@ -12,8 +12,55 @@ struct CreditsView: View {
         NavigationStack {
             List {
                 Section(header: HeaderLabel(text: "Better lara-f2", icon: "star.fill")) {
-                    LinkCreditCell(name: "Eld3rly", description: "Maintainer of Better lara-f2 — Terminus Beta-5 integration, iPhone18.x MTE fixes, 3 App Bypass, tweak fixes and releases", url: "https://github.com/Eld3rly") {
+                    LinkCreditCell(name: "Eld3rly", description: "Maintainer & integrator of Better lara-f2 — connected and unified the base lara-f2 project, Terminus runtime, device-support fixes and community fork patches into one release", url: "https://github.com/Eld3rly") {
                         LinkCreditIcon(url: "https://github.com/Eld3rly.png")
+                    }
+                    Text(L("Maintained and integrated by Eld3rly: the base lara-f2 project, Terminus runtime, device fixes and community fork patches below were connected and unified into Better lara-f2."))
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+                Section(header: HeaderLabel(text: "Community contributors", icon: "person.3.fill")) {
+                    LinkCreditCell(name: "charlesqin7", description: "MTE IOMachPort unwrap and IOUserClient vtable validation", url: "https://github.com/charlesqin7") {
+                        LinkCreditIcon(url: "https://github.com/charlesqin7.png")
+                    }
+                    LinkCreditCell(name: "TomerGamerTV", description: "arm64e.x1 PAC/wide-VA IPC fixes, CpuDatap validation and shared-cache slide translation", url: "https://github.com/TomerGamerTV") {
+                        LinkCreditIcon(url: "https://github.com/TomerGamerTV.png")
+                    }
+                    LinkCreditCell(name: "ossieandco", description: "arm64e.x1 support, shared-page target copy and RemoteCall thread-exit safety", url: "https://github.com/ossieandco") {
+                        LinkCreditIcon(url: "https://github.com/ossieandco.png")
+                    }
+                    LinkCreditCell(name: "Furiri443", description: "A14/39-bit clone rotation, PTOV cache, VFS growth and multi-session log history", url: "https://github.com/Furiri443") {
+                        LinkCreditIcon(url: "https://github.com/Furiri443.png")
+                    }
+                    LinkCreditCell(name: "cool3401", description: "iPad 9 / A13 kread retries and OTA launchd RemoteCall fallback", url: "https://github.com/cool3401") {
+                        LinkCreditIcon(url: "https://github.com/cool3401.png")
+                    }
+                    LinkCreditCell(name: "lxreeeeeeeeenz", description: "Bounded MTE resume retry and RemoteCall shmem LRU work", url: "https://github.com/lxreeeeeeeeenz") {
+                        LinkCreditIcon(url: "https://github.com/lxreeeeeeeeenz.png")
+                    }
+                    LinkCreditCell(name: "remontsuri", description: "RemoteCall shmem page cache LRU eviction", url: "https://github.com/remontsuri") {
+                        LinkCreditIcon(url: "https://github.com/remontsuri.png")
+                    }
+                    LinkCreditCell(name: "da-vinci-noob", description: "RemoteCall call serialization and iOS 27 tweak hardening work", url: "https://github.com/da-vinci-noob") {
+                        LinkCreditIcon(url: "https://github.com/da-vinci-noob.png")
+                    }
+                    LinkCreditCell(name: "IPPYZ", description: "HomePreview Swift 6.2 type-check fixes", url: "https://github.com/IPPYZ") {
+                        LinkCreditIcon(url: "https://github.com/IPPYZ.png")
+                    }
+                    LinkCreditCell(name: "aidasjurk", description: "HomePreview type-check split for Xcode 26", url: "https://github.com/aidasjurk") {
+                        LinkCreditIcon(url: "https://github.com/aidasjurk.png")
+                    }
+                    LinkCreditCell(name: "CHAMALY", description: "Signed-profile rejection reason in UI and logs", url: "https://github.com/CHAMALY") {
+                        LinkCreditIcon(url: "https://github.com/CHAMALY.png")
+                    }
+                    LinkCreditCell(name: "RyoKamui", description: "APFS parent-namecache path resolution", url: "https://github.com/RyoKamui") {
+                        LinkCreditIcon(url: "https://github.com/RyoKamui.png")
+                    }
+                    LinkCreditCell(name: "jacobyz211", description: "Cyanide Beta 6 SBCustomizer, Drag Coefficient, journal undo and Dock grid fixes", url: "https://github.com/jacobyz211") {
+                        LinkCreditIcon(url: "https://github.com/jacobyz211.png")
+                    }
+                    LinkCreditCell(name: "cudatuda", description: "APFS immutable/internal flag clearing for 3 App Bypass", url: "https://github.com/cudatuda") {
+                        LinkCreditIcon(url: "https://github.com/cudatuda.png")
                     }
                 }
                 Section(header: HeaderLabel(text: "Base project & upstream credits", icon: "heart.fill")) {
