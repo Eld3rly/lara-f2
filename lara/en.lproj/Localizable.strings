@@ -779,3 +779,5 @@
 "MTE hardware: ANE-direct fallback active (socket carrier unavailable; sealed templates verified)." = "MTE hardware: ANE-direct fallback active (socket carrier unavailable; sealed templates verified).";
 "Profile/template invariant validation failed — see log" = "Profile/template invariant validation failed — see log";
 "Terminus profile block missing or invalid — see log" = "Terminus profile block missing or invalid — see log";
+"Maintainer of Better lara-f2 — Terminus Beta-5 integration, iPhone18.x MTE fixes, 3 App Bypass, tweak fixes and releases" = "Maintainer of Better lara-f2 — Terminus Beta-5 integration, iPhone18.x MTE fixes, 3 App Bypass, tweak fixes and releases";
+"lara-f2 upstream — base project for Better lara-f2" = "lara-f2 upstream — base project for Better lara-f2";
