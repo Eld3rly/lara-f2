@@ -87,7 +87,7 @@ struct HiddenSettingsView: View {
                 HeaderLabel(text: "Status", icon: "eye.slash.fill")
             } footer: {
                 Text("Most toggles need a respring to take effect. Off removes the key so iOS returns to its default. Some keys overlap with lara's MobileGestalt toggles.")
-            }
+            }.laraCardRow()
 
             Section {
                 ForEach(toggles) { pref in
@@ -106,7 +106,7 @@ struct HiddenSettingsView: View {
                 }
             } header: {
                 HeaderLabel(text: "Preferences", icon: "slider.horizontal.3")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Hidden Settings")
         .onAppear {

@@ -200,7 +200,7 @@ struct SystemColor: View {
                 } footer: {
                     Text("[Respring](https://roooot.dev/respring.html) to apply. \n")
                     + Text(L(status))
-                }
+                }.laraCardRow()
                 
                 Section {
                     HStack(alignment: .top) {
@@ -233,7 +233,7 @@ struct SystemColor: View {
                     }
                 } header: {
                     Text("Credits")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("SystemColors")
             .toolbar {

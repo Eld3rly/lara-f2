@@ -36,7 +36,7 @@ struct PowercuffView: View {
                         }
                     }
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -56,7 +56,7 @@ struct PowercuffView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

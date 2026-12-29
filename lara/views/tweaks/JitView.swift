@@ -40,7 +40,7 @@ struct JitView: View {
                             .foregroundColor(.secondary)
                     } header: {
                         Text("Status")
-                    }
+                    }.laraCardRow()
                 }
 
                 HStack {
@@ -100,7 +100,7 @@ struct JitView: View {
                     }
                 } footer: {
                     Text("Only works on apps with the `get-task-allow` entitlement.")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("LaraJIT")
         }

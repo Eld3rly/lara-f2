@@ -143,7 +143,7 @@ struct SavedTweaksSection: View {
             } else {
                 Text(L("Selected tweaks are saved automatically for one-tap restore after a reboot or kernel panic."))
             }
-        }
+        }.laraCardRow()
         .alert(L("Reset all tweaks to default?"), isPresented: $confirmReset) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Reset All"), role: .destructive) {
@@ -231,7 +231,7 @@ struct SavedTweaksDetailView: View {
                     Button(L("Dismiss Warning")) {
                         store.dismissInterruptedWarning()
                     }
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -307,7 +307,7 @@ struct SavedTweaksDetailView: View {
                 HeaderLabel(text: "Restore Pipeline", icon: "bolt.circle")
             } footer: {
                 statusReadinessFooter
-            }
+            }.laraCardRow()
 
             if p1.isEmpty && p2.isEmpty {
                 Section {
@@ -324,7 +324,7 @@ struct SavedTweaksDetailView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                }
+                }.laraCardRow()
             } else {
                 if !p1.isEmpty {
                     Section {
@@ -335,7 +335,7 @@ struct SavedTweaksDetailView: View {
                         HeaderLabel(text: "Phase 1 · Files & System (Respring)", icon: "1.circle")
                     } footer: {
                         Text(L("Apply these first, then respring so iOS loads the modified files and preferences."))
-                    }
+                    }.laraCardRow()
                 }
 
                 if !p2.isEmpty {
@@ -347,7 +347,7 @@ struct SavedTweaksDetailView: View {
                         HeaderLabel(text: "Phase 2 · Live / RemoteCall", icon: "2.circle")
                     } footer: {
                         Text(L("Apply after respring. A respring clears these in-memory SpringBoard effects."))
-                    }
+                    }.laraCardRow()
                 }
             }
 
@@ -367,7 +367,7 @@ struct SavedTweaksDetailView: View {
                 HeaderLabel(text: "Backups", icon: "externaldrive.fill")
             } footer: {
                 Text(L("Inspect, create clean snapshots, or restore individual original system backups."))
-            }
+            }.laraCardRow()
 
             Section {
                 if let exportURL {
@@ -394,7 +394,7 @@ struct SavedTweaksDetailView: View {
                 HeaderLabel(text: "Profile File", icon: "doc.badge.gearshape")
             } footer: {
                 Text(L("Keep a JSON copy in Files or iCloud so your tweak selections survive app reinstalls or re-signing."))
-            }
+            }.laraCardRow()
 
             if !store.lastResults.isEmpty {
                 Section(header: HeaderLabel(text: "Last Run Results", icon: "list.bullet.clipboard")) {
@@ -416,7 +416,7 @@ struct SavedTweaksDetailView: View {
                                 .foregroundColor(iconColor(for: res.status))
                         }
                     }
-                }
+                }.laraCardRow()
             }
         }
         .laraScreen()
@@ -606,7 +606,7 @@ struct BackupManagerView: View {
                 HeaderLabel(text: "Snapshot", icon: "shield.checkered")
             } footer: {
                 Text(L("Only captures backups that do not already exist. Existing original clean backups are never overwritten."))
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Original Backups", icon: "externaldrive.fill")) {
                 ForEach(entries) { entry in
@@ -644,7 +644,7 @@ struct BackupManagerView: View {
                     }
                     .padding(.vertical, 2)
                 }
-            }
+            }.laraCardRow()
         }
         .laraScreen()
         .navigationTitle(L("System Backups"))

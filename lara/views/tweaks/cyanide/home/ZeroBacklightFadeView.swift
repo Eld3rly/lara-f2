@@ -22,7 +22,7 @@ struct ZeroBacklightFadeView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Zero Backlight Fade")

@@ -20,7 +20,7 @@ struct CyanideHomeTweaksView: View {
                         .disabled(!mgr.vfsready && !mgr.sbxready)
                     NavigationLink("SBCustomizer Extras", destination: SBCustomizerExtrasView(mgr: mgr))
                         .disabled(!mgr.rcready)
-                }
+                }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "SpringBoard", icon: "square.grid.3x3")) {
                     NavigationLink("Axon Lite", destination: AxonLiteView(mgr: mgr))
@@ -37,14 +37,14 @@ struct CyanideHomeTweaksView: View {
                         .disabled(!mgr.rcready)
                     NavigationLink("CarPlay without Siri", destination: CarPlayWithoutSiriView(mgr: mgr))
                         .disabled(!mgr.dsready)
-                }
+                }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "Lock Screen", icon: "lock")) {
                     NavigationLink("Lock Screen Duration", destination: LockScreenDurationView(mgr: mgr))
                         .disabled(!mgr.rcready && !mgr.vfsready && !mgr.sbxready)
                     NavigationLink("Double-Tap to Lock", destination: DoubleTapToLockView(mgr: mgr))
                         .disabled(!mgr.rcready)
-                }
+                }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "SpringBoard Animation & App Library", icon: "sparkles")) {
                     NavigationLink("Disable App Library", destination: DisableAppLibraryView(mgr: mgr))
@@ -57,7 +57,7 @@ struct CyanideHomeTweaksView: View {
                         .disabled(!mgr.rcready)
                     NavigationLink("Zero Backlight Fade", destination: ZeroBacklightFadeView(mgr: mgr))
                         .disabled(!mgr.rcready)
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Cyanide Home Tweaks")
         }

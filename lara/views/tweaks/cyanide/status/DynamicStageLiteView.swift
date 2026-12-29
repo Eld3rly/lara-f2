@@ -17,7 +17,7 @@ struct DynamicStageLiteView: View {
         List {
             Section(header: HeaderLabel(text: L("Options"), icon: "rectangle.stack")) {
                 Stepper(LF("Max floating apps: %d", maxSlots), value: $maxSlots, in: 1...4)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -39,11 +39,11 @@ struct DynamicStageLiteView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Installs a floating picker and app windows in SpringBoard. A respring or Stop removes them. Keep the SpringBoard RemoteCall session open while this is running."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

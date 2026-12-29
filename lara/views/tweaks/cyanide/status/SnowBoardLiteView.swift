@@ -53,7 +53,7 @@ struct SnowBoardLiteView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Themes"), icon: "square.grid.2x2")) {
                 themeRow(id: "builtin-ios6", name: L("iOS 6 Theme"), builtIn: true, iconsPath: nil)
@@ -71,7 +71,7 @@ struct SnowBoardLiteView: View {
                             }
                         }
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Import"), icon: "square.and.arrow.down")) {
                 Button {
@@ -84,7 +84,7 @@ struct SnowBoardLiteView: View {
                 } label: {
                     Label(L("Import .zip / .theme Archive"), systemImage: "doc.zipper")
                 }
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

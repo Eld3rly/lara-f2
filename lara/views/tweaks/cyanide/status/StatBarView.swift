@@ -35,7 +35,7 @@ struct StatBarView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Display"), icon: "slider.horizontal.3")) {
                 Toggle(L("Celsius"), isOn: $celsius)
@@ -53,7 +53,7 @@ struct StatBarView: View {
                     }
                     Slider(value: $refresh, in: 0.5...5.0, step: 0.5)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -74,7 +74,7 @@ struct StatBarView: View {
                     Label(L("Stop Overlay"), systemImage: "stop.fill")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

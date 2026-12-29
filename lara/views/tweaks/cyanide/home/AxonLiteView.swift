@@ -100,7 +100,7 @@ struct AxonLiteView: View {
                     Text(L("Reset Selection to All"))
                 }
                 .disabled(!mgr.rcready || !controller.running)
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: controller.status)
         }
         .navigationTitle("Axon Lite")

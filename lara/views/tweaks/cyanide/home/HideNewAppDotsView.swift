@@ -22,7 +22,7 @@ struct HideNewAppDotsView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Hide New App Dots")

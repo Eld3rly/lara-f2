@@ -24,17 +24,17 @@ struct LiquidGlassView: View {
                 Section(header: HeaderLabel(text: "Applying", icon: "checkmark")) {
                     Button("Apply Tweaks", action: { applyLiquidGlass() })
                     Button("Reset Tweaks", action: { restoreLiquidGlass() })
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "Preview", icon: "eye")) {
                     LiquidGlassPreview(lgDisabled: gpKeyBinding("com.apple.SwiftUI.DisableSolarium"), lgFallback: gpKeyBinding("SolariumForceFallback"))
                         .listRowInsets(EdgeInsets())
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "User Interface", icon: "iphone"), footer: Text("Solarium Fallback - This will give all liquid glass elements a gray background.\n\nDisable Liquid Glass - This will actually disable liquid glass, reverting back to the iOS 18 UI, with some major visual bugs (especially in the Control Center) on iOS 27. Use Safe Solarium Disable below instead.")) {
                     Toggle("Enable Solarium Fallback", isOn: gpKeyBinding("SolariumForceFallback"))
                     Toggle("Disable Liquid Glass", isOn: gpKeyBinding("com.apple.SwiftUI.DisableSolarium"))
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "Safe Solarium Disable", icon: "shield.lefthalf.filled"), footer: Text("A softer disabler for iOS 27: enables the frosted gray fallback, removes specular highlights, outer refraction, glass shadows, glass buttons and Lock Screen glass, and leaves the aggressive Disable Liquid Glass key off so Control Center stays usable. Respring to apply; use Reset Tweaks or Undo Safe Mode Keys to revert.")) {
                     Button {
@@ -47,7 +47,7 @@ struct LiquidGlassView: View {
                     } label: {
                         Label("Undo Safe Mode Keys", systemImage: "arrow.uturn.backward")
                     }
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "Liquid Glass", icon: "square.on.square.intersection.dashed")) {
                     Toggle("Disable Specular Motion", isOn: gpKeyBinding("SBDisableSpecularEverywhereUsingLSSAssertion"))
@@ -56,7 +56,7 @@ struct LiquidGlassView: View {
                     Toggle("Disable Solarium HDR", isOn: gpKeyBinding("SolariumAllowHDR", default: true, enable: false))
                     Toggle("Remove Clear Glass Drop Shadows", isOn: gpKeyBinding("SBExcludeAllClearGlassShadows"))
                     Toggle("Remove Search Field Shadow", isOn: gpKeyBinding("SBExcludeSearchShadow"))
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "Visibility", icon: "loupe")) {
                     Toggle("Ignore Liquid Glass App Build Check", isOn: gpKeyBinding("com.apple.SwiftUI.IgnoreSolariumLinkedOnCheck"))
@@ -67,7 +67,7 @@ struct LiquidGlassView: View {
                     Toggle("Disable Liquid Glass on Dock", isOn: gpKeyBinding("SBDisableGlassDock"))
                     Toggle("Disable Glass Buttons", isOn: gpKeyBinding("SBDisallowGlassButtons"))
                     Toggle("Disable Glass on Lock Screen", isOn: gpKeyBinding("SBDisallowGlassLockScreen"))
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Liquid Glass")
             .onAppear {

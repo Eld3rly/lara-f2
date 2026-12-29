@@ -23,7 +23,7 @@ struct LockedPreviewsView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
                     run(L("Apply")) { cy_lockedpreviews_apply($0) }
@@ -44,8 +44,8 @@ struct LockedPreviewsView: View {
                 } label: {
                     Label(L("Forget Saved State"), systemImage: "xmark.circle")
                 }
-            }
-            Section(footer: Text(L("Makes BulletinBoard treat Face ID-protected apps as unlocked for preview settings. Opening the app still requires Face ID."))) { EmptyView() }
+            }.laraCardRow()
+            Section(footer: Text(L("Makes BulletinBoard treat Face ID-protected apps as unlocked for preview settings. Opening the app still requires Face ID."))) { EmptyView() }.laraCardRow()
             CyanideStatusLogBox()
         }
         .navigationTitle("Locked App Previews")

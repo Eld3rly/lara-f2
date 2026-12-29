@@ -156,7 +156,7 @@ struct RemoteView: View {
                 }
             } header: {
                 Text("SpringBoard")
-            }
+            }.laraCardRow()
 
             Section {
                 Stepper(value: $hsColumns, in: 1...10) {
@@ -188,7 +188,7 @@ struct RemoteView: View {
                 } label: {
                     Text("Apply Home Screen Grid")
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 Stepper(value: $columns, in: 1...dockMaxColumns) {
@@ -216,7 +216,7 @@ struct RemoteView: View {
                 } label: {
                     Text("Apply Dock Columns")
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -229,7 +229,7 @@ struct RemoteView: View {
                 } label: {
                     Text("Enable Upside Down")
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -274,7 +274,7 @@ struct RemoteView: View {
                 */
             } footer: {
                 Text("To use UIKit Debug Overlay, double tap the status bar.")
-            }
+            }.laraCardRow()
             
             Section {
                 Picker("Performance HUD", selection: $performanceHUD) {
@@ -303,7 +303,7 @@ struct RemoteView: View {
                 if !mgr.rcready {
                     Text("RemoteCall is not initialized. How are you here?")
                 }
-            }
+            }.laraCardRow()
             .disabled(!mgr.rcready || running)
             
             if #available(iOS 17.4, *) {
@@ -401,7 +401,7 @@ struct RemoteView: View {
                     .disabled(mgr.eu1running || mgr.eu2running || mgr.eu1progress+mgr.eu2progress == 2)
                 } footer: {
                     Text("Enables installing of EU/Japan Marketplace apps.")
-                }
+                }.laraCardRow()
                 .disabled(isdebugged() || mgr.rcrunning || !mgr.rcready)
             }
             
@@ -419,7 +419,7 @@ struct RemoteView: View {
                     Text("Generic Youtube Tweaks")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
             
             Section {
                 Button {
@@ -430,7 +430,7 @@ struct RemoteView: View {
                 .disabled(!mgr.rcready)
             } header: {
                 Text("Tools")
-            }
+            }.laraCardRow()
             
             Section {
                 TextField("Process name", text: $customProcessName)
@@ -525,7 +525,7 @@ struct RemoteView: View {
                 Text("Custom RemoteCall")
             } footer: {
                 Text("Calls a symbol (via dlsym) or an absolute address. Numeric args are passed as x0-x7 then stack.")
-            }
+            }.laraCardRow()
             .disabled(!mgr.rcready || running)
 
             Section {
@@ -617,7 +617,7 @@ struct RemoteView: View {
                 }
             } header: {
                 Text("Credits")
-            }
+            }.laraCardRow()
         }
         .navigationTitle(Text("Tweaks"))
         .onDisappear {
@@ -644,7 +644,7 @@ struct RemoteView: View {
             HeaderLabel(text: "Home Screen Snow", icon: "snowflake")
         } footer: {
             Text(L("Fill whole screen spawns flakes throughout the screen; turn it off for snowfall from the top. Snow does not block touches. Apply, then return Home."))
-        }
+        }.laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -667,7 +667,7 @@ struct RemoteView: View {
             HeaderLabel(text: "Anime Clock", icon: "clock")
         } footer: {
             Text(L("Animated lock-screen characters with optional seconds and adjustable size, position, and tint. Keeps your date. Turn on, then lock the phone."))
-        }
+        }.laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -685,7 +685,7 @@ struct RemoteView: View {
             HeaderLabel(text: "Gravity", icon: "arrow.down.to.line")
         } footer: {
             Text(L("Arm Shake Toggle to drop and smoothly restore icons with separate shakes. Wait a second between shakes. Restore Icons turns off physics and motion monitoring."))
-        }
+        }.laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -706,7 +706,7 @@ struct RemoteView: View {
             HeaderLabel(text: "Status Bar Colors", icon: "paintpalette")
         } footer: {
             Text(L("Colors apply to the SpringBoard status bar on the Home Screen."))
-        }
+        }.laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -725,7 +725,7 @@ struct RemoteView: View {
             HeaderLabel(text: "Dynamic Island Glow", icon: "capsule")
         } footer: {
             Text(L("Choose the glow color, softness, and intensity. Keep glow visible maintains the effect while the Island changes shape."))
-        }
+        }.laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -752,7 +752,7 @@ struct RemoteView: View {
             HeaderLabel(text: "Status Bar Time Format", icon: "clock.badge")
         } footer: {
             Text(L("Formats with seconds refresh every second in SpringBoard. Turn off to stop the timer and return the original format."))
-        }
+        }.laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 

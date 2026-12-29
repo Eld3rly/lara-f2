@@ -310,7 +310,7 @@ struct AppsView: View {
                 }
             } header: {
                 Text("Sideloaded Apps")
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -321,7 +321,7 @@ struct AppsView: View {
                 }
             } footer: {
                 Text("Needs to be reapplied everytime you sideload a new app.")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("3 App Bypass")
         .toolbar {

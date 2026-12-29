@@ -45,7 +45,7 @@ struct DecryptView: View {
                     Section {
                         Text("Sandbox escape not ready. Run the sandbox escape first.")
                             .foregroundColor(.secondary)
-                    } header: { Text("Status") }
+                    } header: { Text("Status") }.laraCardRow()
                 }
 
                 HStack {
@@ -61,7 +61,7 @@ struct DecryptView: View {
                 if let error = errormsg {
                     Section {
                         PlainAlert(title: "Error", icon: "exclamationmark.triangle", text: error, color: .red)
-                    }
+                    }.laraCardRow()
                 }
 
                 Section {
@@ -77,7 +77,7 @@ struct DecryptView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Installed Apps", icon: "app.badge")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("App Decrypt")
         }

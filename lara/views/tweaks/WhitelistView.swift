@@ -52,7 +52,7 @@ struct WhitelistView: View {
                     Text("Actions")
                 } footer: {
                     Text("Overwrites MobileIdentityData blacklist files with an empty plist.")
-                }
+                }.laraCardRow()
 
                 ForEach(files) { f in
                     Section {
@@ -66,7 +66,7 @@ struct WhitelistView: View {
                         Text(f.name)
                     } footer: {
                         Text(f.path)
-                    }
+                    }.laraCardRow()
                 }
             }
             .navigationTitle("Whitelist")

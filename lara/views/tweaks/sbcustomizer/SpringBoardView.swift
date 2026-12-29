@@ -90,7 +90,7 @@ struct SpringBoardView: View {
                         }
                         applyTweaks()
                     }
-                }
+                }.laraCardRow()
                 ForEach($tweakOptions) { $option in
                     if doubleSystemVersion() <= option.maxVers {
                         Section(header: HeaderLabel(text: option.title, icon: option.imageName)) {
@@ -142,7 +142,7 @@ struct SpringBoardView: View {
                                     }
                                 })
                             }
-                        }
+                        }.laraCardRow()
                     }
                 }
             }

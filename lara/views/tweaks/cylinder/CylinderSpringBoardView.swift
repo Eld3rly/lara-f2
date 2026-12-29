@@ -45,7 +45,7 @@ struct CylinderSpringBoardView: View {
                     }
                     .disabled(!mgr.dsready || mgr.rcrunning || isdebugged())
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "RemoteCall Actions", icon: "wrench.and.screwdriver"),
                     footer: Text("Probe inspects the Objective-C runtime in SpringBoard via lara's RemoteCall. The visibility hook substitutes SBFolderView.iconVisibilityHandling with NSObject.isProxy's IMP (returns 0 / SBIconVisibilityHandlingNone) and is journaled per SpringBoard session for restore. It is a supporting Cylinder hook only and does not animate icons by itself. The prefs export writes the classic com.ryannair05.cylinder.plist via lara's file-write primitives for an in-SpringBoard Cylinder runtime.")) {
@@ -93,14 +93,14 @@ struct CylinderSpringBoardView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             if !status.isEmpty {
                 Section {
                     Text(status)
                         .font(.footnote)
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
 
             if !probes.isEmpty {
@@ -121,7 +121,7 @@ struct CylinderSpringBoardView: View {
                             }
                         }
                     }
-                }
+                }.laraCardRow()
             }
 
             Section(header: HeaderLabel(text: "Live Animation Limitation", icon: "exclamationmark.triangle"),
@@ -143,14 +143,14 @@ struct CylinderSpringBoardView: View {
                 """)
                     .font(.system(.caption2, design: .monospaced))
                     .textSelection(.enabled)
-            }
+            }.laraCardRow()
 
             if !log.isEmpty {
                 Section(header: HeaderLabel(text: "Log", icon: "doc.text.magnifyingglass")) {
                     Text(log)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("SpringBoard Apply & Hooks")

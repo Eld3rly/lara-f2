@@ -155,7 +155,7 @@ struct FontPicker: View {
                         Text("No repos added yet.")
                             .foregroundColor(.secondary)
                     }
-                }
+                }.laraCardRow()
 
                 ForEach(repostore.repos) { repo in
                     Section {
@@ -179,7 +179,7 @@ struct FontPicker: View {
                         }
                     } header: {
                         Text(repo.data?.name ?? repo.url)
-                    }
+                    }.laraCardRow()
                 }
 
                 ForEach(repostore.repos) { repo in
@@ -192,7 +192,7 @@ struct FontPicker: View {
                             Text("Emojis — \(repodata.name)")
                         } footer: {
                             Text(L("Emoji/system-critical font overwrite is disabled for stability (keyboard/emoji crashes)."))
-                        }
+                        }.laraCardRow()
                     }
                 }
 	                
@@ -243,7 +243,7 @@ struct FontPicker: View {
                     Text("Settings")
                 } footer: {
                     Text("Some custom fonts will not work for app icons and other stuff, some will not work at all. If you want them to work, patch your .ttf [here](https://neonmodder123.github.io/lara-font-patcher/).")
-                }
+                }.laraCardRow()
                 
                 Section {
                     Text(globallogger.logs.last ?? L("No logs yet"))
@@ -252,7 +252,7 @@ struct FontPicker: View {
                     Button("Respring") {
                         mgr.respring()
                     }
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Font Overwrite")
             .task {
@@ -555,7 +555,7 @@ struct FontRepoView: View {
                     Text("Repos")
                 } footer: {
                     Text("Make a repo by forking the [template repo](https://github.com/rooootdev/larafonts/) on GitHub and adding your custom fonts there.")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Font Repos")
             .toolbar {

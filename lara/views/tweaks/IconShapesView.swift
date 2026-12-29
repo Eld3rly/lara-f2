@@ -40,9 +40,9 @@ struct IconShapesView: View {
                 HeaderLabel(text: "Icon Shapes", icon: "square.on.circle")
             } footer: {
                 Text("Clips the artwork of loaded SpringBoard icons. Labels and badges stay outside the mask. New pages or recreated icons may need another Apply. Restore returns the previous masks; respring also clears the effect.")
-            }
+            }.laraCardRow()
             if !status.isEmpty {
-                Section { Text(status).font(.footnote).textSelection(.enabled) }
+                Section { Text(status).font(.footnote).textSelection(.enabled) }.laraCardRow()
             }
         }
         .navigationTitle("Icon Shapes")

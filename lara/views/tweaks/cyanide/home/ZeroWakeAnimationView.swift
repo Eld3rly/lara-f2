@@ -22,7 +22,7 @@ struct ZeroWakeAnimationView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Zero Wake Animation")

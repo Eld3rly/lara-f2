@@ -51,13 +51,13 @@ struct VarCleanView: View {
                         .foregroundColor(.secondary)
                         .font(.footnote)
                 }
-            }
+            }.laraCardRow()
 
             if groups.isEmpty && !isrefreshing {
                 Section("Matches") {
                     Text("No blacklisted residue from VarCleanRules.json was found.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             } else {
                 ForEach(groups.indices, id: \.self) { groupidx in
                     Section(groups[groupidx].path) {
@@ -87,7 +87,7 @@ struct VarCleanView: View {
                             .buttonStyle(.plain)
                             .disabled(!cleanupok)
                         }
-                    }
+                    }.laraCardRow()
                 }
             }
         }

@@ -44,7 +44,7 @@ struct CallRecordingSoundView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -59,11 +59,11 @@ struct CallRecordingSoundView: View {
                     Label(L("Restore Original Sounds"), systemImage: "arrow.counterclockwise")
                 }
                 .disabled(working || !mgr.sbxready)
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Backs up the stock sounds in Documents/CallRecordingSoundBackups before replacing them. Respring or restart call services for the change to take effect."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

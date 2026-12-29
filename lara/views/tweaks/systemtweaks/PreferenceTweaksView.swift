@@ -77,7 +77,7 @@ struct PreferenceTweaksView: View {
                 Text(intro)
                     .font(.caption)
                     .foregroundColor(.secondary)
-            }
+            }.laraCardRow()
 
             if !canWrite {
                 Section {
@@ -87,7 +87,7 @@ struct PreferenceTweaksView: View {
                     )
                     .font(.footnote)
                     .foregroundColor(.orange)
-                }
+                }.laraCardRow()
             }
 
             if model.busy || (model.loading && !model.loaded) {
@@ -97,14 +97,14 @@ struct PreferenceTweaksView: View {
                         Text(model.busy ? "Writing preferences…" : "Reading preferences…")
                             .foregroundColor(.secondary)
                     }
-                }
+                }.laraCardRow()
             }
 
             if !trimmedQuery.isEmpty && results.isEmpty && !model.loading {
                 Section {
                     Text("No matching tweaks.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             }
 
             ForEach(results, id: \.group) { entry in
@@ -129,7 +129,7 @@ struct PreferenceTweaksView: View {
                     if let footer = footerText(for: entry.group) {
                         Text(footer)
                     }
-                }
+                }.laraCardRow()
             }
 
             if model.hasBackup {
@@ -142,7 +142,7 @@ struct PreferenceTweaksView: View {
                     .disabled(model.busy || !canWrite)
                 } footer: {
                     Text("Restores the values captured the first time these keys were changed. Backups are saved in Documents/LaraPreferenceBackups.")
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle(navigationTitle)

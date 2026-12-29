@@ -149,13 +149,6 @@ enum LaraChrome {
         else { return }
         method_exchangeImplementations(original, replacement)
 
-        // One glass block style for every SwiftUI List/Form cell in the app.
-        var config = UIBackgroundConfiguration.listCell()
-        config.backgroundColor = UIColor.white.withAlphaComponent(0.07)
-        config.cornerRadius = 24
-        config.strokeColor = UIColor.white.withAlphaComponent(0.09)
-        config.strokeWidth = 1
-        UICollectionViewListCell.appearance().backgroundConfiguration = config
         UITableViewCell.appearance().backgroundColor = .clear
     }
 }
@@ -191,10 +184,12 @@ extension View {
         modifier(LaraScreenModifier())
     }
 
-    /// Rows now share one global glass appearance; keep this modifier as a
-    /// no-op hook so existing sections automatically pick up the unified style.
+    /// Translucent glass row background applied to each Section so every
+    /// screen shares the same block style (headers stay plain text).
     func laraCardRow() -> some View {
         self
+            .listRowBackground(Color.white.opacity(0.07))
+            .listRowSeparatorTint(Color.white.opacity(0.08))
     }
 }
 

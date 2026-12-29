@@ -35,7 +35,7 @@ struct ShowHiddenIconsView: View {
                         .foregroundColor(isEnabled ? .green : .secondary)
                         .monospaced()
                 }
-            }
+            }.laraCardRow()
 
             Section(
                 header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver"),
@@ -99,7 +99,7 @@ struct ShowHiddenIconsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Show Hidden Icons")
         .onAppear {

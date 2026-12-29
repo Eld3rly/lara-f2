@@ -27,7 +27,7 @@ struct DragCoefficientView: View {
                 }
                 TextField("Raw coefficient", value: $coefficient, format: .number)
                     .keyboardType(.decimalPad)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")) {
                 CyanideHomeRunButton(title: "Apply Drag Coefficient", systemImage: "checkmark.circle",
@@ -43,7 +43,7 @@ struct DragCoefficientView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Drag Coefficient")

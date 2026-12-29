@@ -47,7 +47,7 @@ struct NiceBarLiteView: View {
                 if !lastResult.isEmpty {
                     Text(lastResult).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Options"), icon: "slider.horizontal.3")) {
                 Toggle(L("Celsius"), isOn: $celsius)
@@ -59,7 +59,7 @@ struct NiceBarLiteView: View {
                     }
                     Slider(value: $refresh, in: 0.5...5.0, step: 0.5)
                 }
-            }
+            }.laraCardRow()
 
             ForEach(0..<5, id: \.self) { i in
                 Section(header: HeaderLabel(text: slotNames[i], icon: "square.split.2x1")) {
@@ -81,7 +81,7 @@ struct NiceBarLiteView: View {
                     } else if kinds[i] == 4 {
                         TextField(L("Weather Text"), text: $weathers[i])
                     }
-                }
+                }.laraCardRow()
             }
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
@@ -103,7 +103,7 @@ struct NiceBarLiteView: View {
                     Label(L("Stop Overlay"), systemImage: "stop.fill")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

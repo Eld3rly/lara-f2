@@ -46,7 +46,7 @@ struct HideHomeBarView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             CyanideHomeStatusBanner(text: status)
         }

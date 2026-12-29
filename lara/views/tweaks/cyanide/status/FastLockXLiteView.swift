@@ -35,7 +35,7 @@ struct FastLockXLiteView: View {
                     }
                     Slider(value: $interval, in: 0.2...5.0, step: 0.1)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -83,11 +83,11 @@ struct FastLockXLiteView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Manual/test helper. It does not inject hooks; it asks SpringBoard to pulse Face ID retry and optionally unlock. Always-On schedules timers in SpringBoard until disabled or respring."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

@@ -40,7 +40,7 @@ struct LockScreenDurationView: View {
                                      disabled: !(mgr.rcready || mgr.vfsready || mgr.sbxready), running: running) {
                     readCurrent()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Lock Screen Duration")

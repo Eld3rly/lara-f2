@@ -28,7 +28,7 @@ struct SwitcherAutoCloseView: View {
                                      disabled: !mgr.rcready, running: running) {
                     stop()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Switcher Auto-Close")

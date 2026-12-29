@@ -22,7 +22,7 @@ struct DoubleTapToLockView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Double-Tap to Lock")

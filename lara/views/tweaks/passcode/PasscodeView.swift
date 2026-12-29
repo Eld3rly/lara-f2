@@ -191,7 +191,7 @@ struct PasscodeView: View {
                     Button { showFilePicker = true } label: {
                         Label("Import .passthm / .zip File", systemImage: "square.and.arrow.down")
                     }
-                }
+                }.laraCardRow()
                 Section {
                     if passcodeThemeManager.isApplying {
                         VStack(spacing: 10) {
@@ -215,7 +215,7 @@ struct PasscodeView: View {
                             }
                         }
                     }
-                }
+                }.laraCardRow()
                 
                 Section(header: Text("Apply")) {
                     Button("Apply Passcode Theme") {
@@ -227,7 +227,7 @@ struct PasscodeView: View {
                             .foregroundColor(statusMessage.contains("Error") ? .red : .green)
                             .font(.footnote)
                     }
-                }
+                }.laraCardRow()
                 
                 Section(header: Text("Danger Zone")) {
                     Button("Clear All Keys", role: .destructive) {
@@ -235,7 +235,7 @@ struct PasscodeView: View {
                     }
                     Button("Restore Original Icons", role: .destructive) { restoreTheme() }
                     .disabled(processing || passcodeThemeManager.isApplying)
-                }
+                }.laraCardRow()
             }
             .headerProminence(.increased)
             .navigationTitle("Passcode Theme")

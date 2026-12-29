@@ -33,7 +33,7 @@ struct FloatingDockView: View {
                     Text(L(hasState ? "Active / Saved" : "Stock"))
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("iPad Dock")

@@ -33,7 +33,7 @@ struct NSBarView: View {
                 if !lastResult.isEmpty {
                     Text(lastResult).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Layout"), icon: "rectangle.3.group")) {
                 Picker(L("Position"), selection: $position) {
@@ -49,7 +49,7 @@ struct NSBarView: View {
                     }
                     Slider(value: $refresh, in: 0.5...5.0, step: 0.5)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -70,7 +70,7 @@ struct NSBarView: View {
                     Label(L("Stop Overlay"), systemImage: "stop.fill")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

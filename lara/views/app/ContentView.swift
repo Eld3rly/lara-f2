@@ -106,7 +106,7 @@ struct ContentView: View {
                 }
             }
             .padding(.vertical, 4)
-        }
+        }.laraCardRow()
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     }
@@ -116,7 +116,7 @@ struct ContentView: View {
             if !mgr.hasOffsets {
                 PlainAlert(title: "No offsets found!", icon: "exclamationmark.triangle.fill", text: "Kernelcache offsets are missing. Click \"Run Exploit\" and then fetch the offsets.")
             }
-        }
+        }.laraCardRow()
     }
     
     private var KRWSection: some View {
@@ -285,7 +285,7 @@ struct ContentView: View {
             if isdebugged() {
                 Text("Not available while a debugger is attached.")
             }
-        }
+        }.laraCardRow()
     }
     
     private var RCSection: some View {
@@ -361,7 +361,7 @@ struct ContentView: View {
                     }
                 }
                 .font(.footnote)
-            }
+            }.laraCardRow()
             #endif
         }
     }
@@ -381,7 +381,7 @@ struct ContentView: View {
                     exit(0)
                 })
             }
-        }
+        }.laraCardRow()
     }
     
     private var DebugSection: some View {
@@ -399,7 +399,7 @@ struct ContentView: View {
                                 .font(.system(.body, design: .monospaced))
                                 .foregroundColor(.secondary)
                         }
-                    }
+                    }.laraCardRow()
                 }
             }
         }
@@ -474,7 +474,7 @@ private struct InlineLogsView: View {
                 .foregroundColor(.red)
             } header: {
                 HeaderLabel(text: "Logs", icon: "terminal")
-            }
+            }.laraCardRow()
         }
     }
 }

@@ -22,7 +22,7 @@ struct AppSwitcherGridView: View {
                                      disabled: !mgr.rcready, running: running) {
                     run(apply: false)
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("App Switcher Grid")

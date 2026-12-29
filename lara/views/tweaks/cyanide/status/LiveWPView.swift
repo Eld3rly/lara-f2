@@ -36,7 +36,7 @@ struct LiveWPView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Playback"), icon: "play.rectangle")) {
                 Button {
@@ -69,7 +69,7 @@ struct LiveWPView: View {
                     Label(L("Stop / Restore Wallpaper"), systemImage: "stop.fill")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

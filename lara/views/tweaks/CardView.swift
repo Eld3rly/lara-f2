@@ -108,7 +108,7 @@ struct CardView: View {
                 Button("Edit Card Number") {
                     oneditnum(card)
                 }
-            }
+            }.laraCardRow()
         }
     }
     
@@ -132,13 +132,13 @@ struct CardView: View {
                 Text("Actions")
             } footer: {
                 Text("Uses SBX first and falls back to VFS for overwrite.\nGet card images [here](https://dynalist.io/d/ldKY6rbMR3LPnWz4fTvf_HCh).")
-            }
+            }.laraCardRow()
 
             if cards.isEmpty {
                 Section {
                     Text("No cards found.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             } else {
                 ForEach(cards) { card in
                     cardrow(
@@ -197,7 +197,7 @@ struct CardView: View {
                     }
                 } header: {
                     Text("Credits")
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("Card Overwrite")

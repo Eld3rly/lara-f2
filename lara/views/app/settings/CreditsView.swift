@@ -17,7 +17,7 @@ struct CreditsView: View {
                     Text(L("Maintained and integrated by Eld3rly: the base lara-f2 project, Terminus runtime, device fixes and community fork patches below were connected and unified into Better lara-f2."))
                         .font(.footnote)
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
                 Section(header: HeaderLabel(text: "Community contributors", icon: "person.3.fill")) {
                     LinkCreditCell(name: "Lumid-Off / Larp-iOS", description: "Customization suite: Gravity, Home Snow, Anime Clock, Dynamic Island Glow, status bar colors/clock, Icon Shapes, Saved Tweaks profile, Russian localization base and runtime tuning; connected and unified into Better lara-f2 by Eld3rly", url: "https://github.com/Lumid-Off/Larp-iOS") {
                         LinkCreditIcon(url: "https://github.com/Lumid-Off.png")
@@ -73,7 +73,7 @@ struct CreditsView: View {
                     LinkCreditCell(name: "cudatuda", description: "APFS immutable/internal flag clearing for 3 App Bypass", url: "https://github.com/cudatuda") {
                         LinkCreditIcon(url: "https://github.com/cudatuda.png")
                     }
-                }
+                }.laraCardRow()
                 Section(header: HeaderLabel(text: "Base project & upstream credits", icon: "heart.fill")) {
                 LinkCreditCell(name: "Ping-2o", description: "lara-f2 upstream — base project for Better lara-f2", url: "https://github.com/Ping-2o") {
                     LinkCreditIcon(url: "https://github.com/Ping-2o.png")
@@ -195,12 +195,12 @@ struct CreditsView: View {
                 LinkCreditCell(name: "Siguza", description: "libkrw (Terminus credits)", url: "https://github.com/Siguza") {
                     LinkCreditIcon(url: "https://github.com/Siguza.png")
                 }
-                }
+                }.laraCardRow()
                 Section(header: HeaderLabel(text: "License notices", icon: "doc.text")) {
                     Text("Better lara-f2 is distributed under GNU AGPL-3.0, based on Ping-2o/lara-f2 (upstream). Larp-iOS customization, Saved Tweaks profile, Russian localization and runtime tuning are adapted from Lumid-Off/Larp-iOS (AGPL-3.0; credits Lumid-Off, rodrise1337, Mak5er); FlexClock artwork is credited to tr3tol (see fc_source_LICENSE.txt / fc_artwork_NOTICE.txt). Ported Cyanide feature logic/UI is AGPL-3.0 (kolbicz/Cyanide). Ported Fluidity animation-speed logic/UI is GPL-3.0 (RomashkaTea/Fluidity), based on Terminus (0xjohnny, ecc521, forcequit, htrowii, weezerOSINT, Zword, Alfie CG, opa334, wh1te4ever, Siguza as applicable). Cylinder-Reborn and original Cylinder logic, bundled Lua effect scripts, and UI are MIT (Copyright (c) 2014 Reed Weichler; Copyright (c) 2021-2026 Ryan Nair), with script credits to Beta382, JGTweaks, KnifeOfPi, Qaanol, ViktorX11, cylgom, gertab, r_idn, rweichler and supermamon. Embedded Lua 5.5.1 is Copyright (c) 1994-2026 Lua.org, PUC-Rio, MIT. Terminus (0xjohnny and contributors) ANE transport/templates and profile-invariant work are GPL-3.0; Terminus-derived files are marked in NOTICE_Terminus.txt with the full GPL-3.0 text in LICENSE_Terminus_GPL-3.0.txt. Full license texts are bundled in the app and repository (LICENSE, LICENSE_Cyanide_*.txt, LICENSE_Fluidity_GPL-3.0.txt, LICENSE_Cylinder_MIT.txt, LICENSE_Lua_MIT.txt, NOTICE_Cylinder.txt, LICENSE_Terminus_GPL-3.0.txt, NOTICE_Terminus.txt).")
                         .font(.footnote)
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             }
         .laraScreen()
         .navigationTitle("Credits")

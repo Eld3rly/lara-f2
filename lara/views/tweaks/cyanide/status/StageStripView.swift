@@ -17,7 +17,7 @@ struct StageStripView: View {
         List {
             Section(header: HeaderLabel(text: L("Options"), icon: "sidebar.left")) {
                 Stepper(LF("Strip slots: %d", maxSlots), value: $maxSlots, in: 1...4)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -39,11 +39,11 @@ struct StageStripView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Stage Strip shares the floating-window engine with Dynamic Stage Lite. Upstream keeps the visible left-edge sidebar disabled while the scene-compositing primitive is proven; this build exposes the same install/stop controls."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

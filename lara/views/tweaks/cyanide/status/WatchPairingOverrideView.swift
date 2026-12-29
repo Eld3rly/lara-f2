@@ -35,14 +35,14 @@ struct WatchPairingOverrideView: View {
                 } label: {
                     Label(L("Use watchOS Range 99/23/10/6"), systemImage: "wand.and.stars")
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Pairing Limits"), icon: "slider.horizontal.3")) {
                 Stepper(LF("Max pairing: %d", maxPairing), value: $maxPairing, in: 1...255)
                 Stepper(LF("Min pairing: %d", minPairing), value: $minPairing, in: 0...255)
                 Stepper(LF("Min pairing (chip ID): %d", minChip), value: $minChip, in: 0...255)
                 Stepper(LF("Min quick switch: %d", minQuick), value: $minQuick, in: 0...255)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -70,11 +70,11 @@ struct WatchPairingOverrideView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("These are pairing protocol generations, not Apple Watch model numbers. Respring or reboot after applying so the system reloads the values."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
