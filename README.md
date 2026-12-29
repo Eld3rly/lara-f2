@@ -97,7 +97,7 @@ runtime path.
 | iPhone19,3 / arm64e.x1 / iPhone Duo | **Fork-tested, retest requested** | `CPU_SUBTYPE_ARM64E_X1` PAC detection, wide-VA IPC table handling, shared-cache slide translation, target-copy shared page for tagged heap pointers. |
 | iPad 9 (`iPad12,1`, A13) | **Fork-tested, retest requested** | Transient `kread64` retries and OTA launchd RemoteCall fallback/retry ported from `cool3401`. |
 | M1 iPad (`iPad13,4`, `24A446`) | **Profile available, diagnostics needed** | Remote signed profile is served by the profile DB; wide-VA aperture/PTOV handling is present. Share a Device Report if init fails. |
-| Other iOS 27.0–27.2.1 devices | **Profile-driven** | Support depends on a valid signed profile plus the shared MTE/wide-VA carrier path; use Settings → Device Report when reporting issues. |
+| Other iOS 27.0–27.2.1 devices | **Profile-driven** | The signed profile index covers all iPhone machine IDs present in iOS 27 releases (`iPhone12,x` through `iPhone19,x`) plus iPad families; see [docs/PROFILE_COVERAGE.md](docs/PROFILE_COVERAGE.md). Use Settings → Device Report when reporting issues. |
 
 ---
 
@@ -165,8 +165,8 @@ xcodebuild \
 ```
 
 `scripts/build_ipa.sh` applies the app entitlements with `ldid`, packages `Payload/` into an
-IPA, and validates the archive. The GitHub Actions workflow builds on `macos-26-intel` with
-a prebuilt `ldid` fallback.
+IPA, and validates the archive. Builds are local on macOS; this fork intentionally has no
+GitHub Actions build workflow.
 
 ---
 
@@ -280,7 +280,7 @@ scripts/, lara.xcodeproj        build files
 - **ClearSword** — [TheRealClarity/ClearSword](https://github.com/TheRealClarity/ClearSword),
   style reference for documenting exploitation.
 - **ios-offsets-db** — [Ping-2o/ios-offsets-db](https://github.com/Ping-2o/ios-offsets-db)
-  (41+ devices / 701+ builds, Ed25519 signing) and the read-only
+  (87 devices / 1557 profiles in the current index; Ed25519 signing; see [docs/PROFILE_COVERAGE.md](docs/PROFILE_COVERAGE.md)) and the read-only
   **https://lara-f2.pages.dev** Worker/Pages edge with D1 fetch stats.
 
 **Licenses:** Better lara-f2 is distributed under the **GNU Affero General Public License
