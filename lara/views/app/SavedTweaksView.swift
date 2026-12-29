@@ -18,6 +18,8 @@ struct SavedTweaksSection: View {
     @State private var confirmReset = false
     @State private var summary: TweakBatchSummary?
     @State private var showSummary = false
+    @State private var preparing = false
+    @State private var setupStatus = ""
 
     private var canRunPhase1: Bool { mgr.vfsready || mgr.sbxready }
     private var canRunPhase2: Bool { mgr.rcready || mgr.dsready }
@@ -28,6 +30,19 @@ struct SavedTweaksSection: View {
         let twoPhase = store.needsTwoPhaseFlow
 
         Section {
+            if preparing {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Preparing runtime…"))
+                            .font(.subheadline.weight(.semibold))
+                        if !setupStatus.isEmpty {
+                            Text(setupStatus).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
             if let interrupted = store.interruptedTweakName {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(LF("Panic Guard: interrupted during %@", interrupted),
@@ -90,7 +105,7 @@ struct SavedTweaksSection: View {
                             )
                             .fontWeight(.semibold)
                         }
-                        .disabled(!canRunPhase1)
+                        .disabled(preparing || store.isRunning)
                     } else {
                         Button {
                             runPhase(.live)
@@ -103,7 +118,7 @@ struct SavedTweaksSection: View {
                             )
                             .fontWeight(.semibold)
                         }
-                        .disabled(!canRunPhase2)
+                        .disabled(preparing || store.isRunning)
                     }
                 } else {
                     Label(L("No saved tweaks to re-apply"), systemImage: "bookmark.slash")
@@ -165,10 +180,17 @@ struct SavedTweaksSection: View {
     }
 
     private func runPhase(_ phase: ReapplyPhase) {
-        store.reapply(phase: phase, mgr: mgr) { result in
+        guard !preparing, !store.isRunning else { return }
+        preparing = true
+        setupStatus = ""
+        store.reapplyWithRuntimeSetup(phase: phase, mgr: mgr, status: { status in
+            setupStatus = status
+        }, completion: { result in
+            preparing = false
+            setupStatus = ""
             summary = result
             showSummary = true
-        }
+        })
     }
 }
 
@@ -184,6 +206,8 @@ struct SavedTweaksDetailView: View {
     @State private var showImporter = false
     @State private var profileMessage: String?
     @State private var exportURL: URL?
+    @State private var preparing = false
+    @State private var setupStatus = ""
 
     private var canRunPhase1: Bool { mgr.vfsready || mgr.sbxready }
     private var canRunPhase2: Bool { mgr.rcready || mgr.dsready }
@@ -211,15 +235,23 @@ struct SavedTweaksDetailView: View {
             }
 
             Section {
+                if preparing {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("Preparing runtime…")).font(.subheadline.weight(.semibold))
+                            if !setupStatus.isEmpty {
+                                Text(setupStatus).font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
                 if store.isRunning {
                     batchProgressView(store: store)
                 } else {
                     if !p1.isEmpty {
                         Button {
-                            store.reapply(phase: .preRespring, mgr: mgr) { result in
-                                summary = result
-                                showSummary = true
-                            }
+                            autoRun(.preRespring)
                         } label: {
                             HStack {
                                 Label(LF("Phase 1: Files & Fonts (%d)", p1.count), systemImage: "1.circle.fill")
@@ -235,7 +267,7 @@ struct SavedTweaksDetailView: View {
                                 }
                             }
                         }
-                        .disabled(!canRunPhase1)
+                        .disabled(preparing || store.isRunning)
 
                         Button {
                             mgr.respring()
@@ -246,15 +278,12 @@ struct SavedTweaksDetailView: View {
 
                     if !p2.isEmpty {
                         Button {
-                            store.reapply(phase: .live, mgr: mgr) { result in
-                                summary = result
-                                showSummary = true
-                            }
+                            autoRun(.live)
                         } label: {
                             Label(LF("Phase 2: Live / RemoteCall (%d)", p2.count), systemImage: "2.circle.fill")
                                 .fontWeight(.semibold)
                         }
-                        .disabled(!canRunPhase2)
+                        .disabled(preparing || store.isRunning)
 
                         Button {
                             store.pauseLiveTweaks(mgr: mgr) { result in
@@ -516,6 +545,20 @@ struct SavedTweaksDetailView: View {
         case .failed: return .red
         }
     }
+    private func autoRun(_ phase: ReapplyPhase) {
+        guard !preparing, !store.isRunning else { return }
+        preparing = true
+        setupStatus = ""
+        store.reapplyWithRuntimeSetup(phase: phase, mgr: mgr, status: { status in
+            setupStatus = status
+        }, completion: { result in
+            preparing = false
+            setupStatus = ""
+            summary = result
+            showSummary = true
+        })
+    }
+
 }
 
 // MARK: - Backup Manager View

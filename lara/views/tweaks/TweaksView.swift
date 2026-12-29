@@ -15,20 +15,41 @@ struct TweaksView: View {
         NavigationStack {
             List {
                 Section {
-                    NavigationLink(destination: LaraLoaderScreen()) {
-                        Label {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Tweak Loader").font(.headline)
-                                Text("Preview and manage Home Screen tweaks")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "slider.horizontal.3")
+                    HStack(spacing: 14) {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 46, height: 46)
+                            .overlay(Image(systemName: "paintbrush.pointed.fill")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(.white))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L("Tweaks & Customization")).font(.headline)
+                            Text(L("Effects, layout, apps, system and tools"))
+                                .font(.caption).foregroundColor(.secondary)
                         }
-                        .frame(minHeight: 52)
+                        Spacer()
                     }
-                    .accessibilityIdentifier("tweakLoader")
+                    .padding(.vertical, 4)
                 }
+
+                Section {
+                    if let next = TweakProfileStore.shared.nextRecommendedPhase {
+                        NavigationLink(destination: SavedTweaksDetailView(mgr: mgr)) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(L("Apply Saved Tweaks")).fontWeight(.semibold)
+                                    Text(L("One tap: exploit → system → RemoteCall → tweaks"))
+                                        .font(.caption).foregroundColor(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "play.circle.fill").foregroundStyle(.green)
+                            }
+                        }
+                    } else {
+                        NavigationLink("Saved Tweaks", destination: SavedTweaksDetailView(mgr: mgr))
+                    }
+                }
+
                 deviceTools.disabled(!mgr.dsready || mgr.sceneTransitioning)
             }
             .navigationTitle("Tweaks")
@@ -47,15 +68,8 @@ struct TweaksView: View {
     }
 
     @ViewBuilder private var deviceTools: some View {
-        Section(header: HeaderLabel(text: "Saved Profile", icon: "bookmark.circle.fill")) {
-            NavigationLink("Saved Tweaks", destination: SavedTweaksDetailView(mgr: mgr))
-        }
-
         Section(header: HeaderLabel(text: "SpringBoard", icon: "house")) {
-            NavigationLink("Effects & Customization", destination: RemoteView(mgr: mgr))
-                .disabled(!mgr.rcready)
-            NavigationLink("Icon Shapes", destination: IconShapesView(mgr: mgr))
-                .disabled(!mgr.rcready)
+            NavigationLink("Effects & Customization", destination: EffectsView(mgr: mgr))
             NavigationLink("Liquid Glass", destination: LiquidGlassView())
                 .disabled(!mgr.vfsready)
             NavigationLink("SpringBoard Customizer", destination: SpringBoardView(mgr: mgr))

@@ -33,8 +33,6 @@ struct CyanideHomeTweaksView: View {
                         .disabled(!mgr.rcready)
                     NavigationLink("Switcher Auto-Close", destination: SwitcherAutoCloseView(mgr: mgr))
                         .disabled(!mgr.rcready)
-                    NavigationLink("Gravity Lite", destination: GravityLiteView(mgr: mgr))
-                        .disabled(!mgr.rcready)
                     NavigationLink("Drag Coefficient", destination: DragCoefficientView(mgr: mgr))
                         .disabled(!mgr.rcready)
                     NavigationLink("CarPlay without Siri", destination: CarPlayWithoutSiriView(mgr: mgr))
