@@ -57,6 +57,12 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   live Gravity with shake/tilt, Home Screen Snow, Anime Clock, Dynamic Island Glow, status
   bar colors/clock formats, Icon Shapes, Saved Tweaks profile with two-phase respring-aware
   restore, Panic Guard, Backup Manager, JSON export/import, and full Russian localization.
+- **Redesigned Liquid Glass UI** (builds 106–110): native iOS 26/27 tab bar and
+  `.glassEffect`/`.glassProminent` controls, animated dark-purple aurora background,
+  one-tap main screen running exploit → system → RemoteCall → saved tweaks with live
+  progress and logs, persisted RemoteCall deactivate/restore state, unified translucent
+  section blocks across all screens (opaque Files), and universal Saved Tweaks tracking
+  for Larp effects, preference-domain tweaks, Liquid Glass, Fluidity and Cyanide tweaks.
 
 **Verified locally on:** iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`).
 
