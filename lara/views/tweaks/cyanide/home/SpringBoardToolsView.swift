@@ -118,6 +118,7 @@ struct SpringBoardToolsView: View {
             items[idx].mode = 0
         }
         UserDefaults.standard.removeObject(forKey: configKey)
+        TweakProfileStore.shared.setExtraSavedActive("springBoardTools", active: false)
         status = L("Reset to Visible. Tap Apply to restore Apple's recipes.")
     }
 
@@ -143,7 +144,10 @@ struct SpringBoardToolsView: View {
             return ok
         } completion: { ok in
             running = false
-            if ok { status = L("SpringBoard Tools applied. Respring to restore Apple's recipes.") }
+            if ok {
+                TweakProfileStore.shared.setExtraSavedActive("springBoardTools", active: true)
+                status = L("SpringBoard Tools applied. Respring to restore Apple's recipes.")
+            }
         }
     }
 }

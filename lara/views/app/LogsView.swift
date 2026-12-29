@@ -108,7 +108,6 @@ struct LogsView: View {
                         UIPasteboard.general.string = combined
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
-                    .listRowBackground(LaraTheme.rowBackground)
             } else {
                 ForEach(Array(logger.logs.enumerated()), id: \.offset) { _, log in
                     Text(log)
@@ -118,8 +117,6 @@ struct LogsView: View {
                             UIPasteboard.general.string = log
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
-                        .listRowBackground(LaraTheme.rowBackground)
-                        .listRowSeparatorTint(Color.white.opacity(0.08))
                 }
             }
         }

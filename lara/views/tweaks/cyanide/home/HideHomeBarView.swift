@@ -78,6 +78,7 @@ struct HideHomeBarView: View {
                 mgr.logmsg("(ch) Hide Home Bar -> \(ok ? "zeroed" : "failed") backup=\(backupOK)")
                 status = ok ? L("Assets.car zeroed. Respring to see the hidden home bar.")
                             : L("Failed to zero MaterialKit Assets.car. Check the log.")
+                if ok { TweakProfileStore.shared.update { $0.hideHomeBarEnabled = true } }
             }
         }
     }
@@ -105,6 +106,7 @@ struct HideHomeBarView: View {
                 mgr.logmsg("(ch) Restore Home Bar Assets.car -> \(ok ? "ok" : "failed")")
                 status = ok ? L("Assets.car restored. Respring to reload the stock home bar.")
                             : L("Restore failed. Check the log.")
+                if ok { TweakProfileStore.shared.update { $0.hideHomeBarEnabled = false } }
             }
         }
     }

@@ -295,6 +295,12 @@ final class PreferenceTweaksModel: ObservableObject {
             var failures: [String] = []
             var warnings: [String] = []
             var touched = Set<PrefDomain>()
+            var titles: [String: String] = [:]
+            for tweak in availableTweaks {
+                titles[tweak.key] = tweak.title
+                for companion in tweak.companionKeys { titles[companion] = tweak.title }
+                for companion in tweak.companionWrites { titles[companion.key] = tweak.title }
+            }
             for domain in perDomain.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
                 guard let changes = perDomain[domain], !changes.isEmpty else { continue }
                 let result = self.store.write(
@@ -305,6 +311,13 @@ final class PreferenceTweaksModel: ObservableObject {
                 )
                 if result.ok {
                     touched.insert(domain)
+                    TweakProfileStore.shared.updateSavedPreferenceOverrides(
+                        domain: domain.rawValue,
+                        changes: changes,
+                        titles: titles,
+                        needsRespring: domain.needsRespring,
+                        requiresReboot: domain.requiresReboot
+                    )
                 } else if domain == .springboard {
                     // SpringBoard's own plist is only a mirror of the global
                     // keys; a failed mirror should not discard the primary write.
@@ -378,6 +391,11 @@ final class PreferenceTweaksModel: ObservableObject {
             guard let self else { return }
             let result = self.store.restore(domains: domainsToRestore, mgr: self.mgr)
             let backup = self.store.hasBackup(domains: domainsToRestore)
+            if result.ok {
+                TweakProfileStore.shared.clearSavedPreferenceOverrides(
+                    domains: Set(result.touchedDomains.map { $0.rawValue })
+                )
+            }
 
             DispatchQueue.main.async {
                 self.busy = false

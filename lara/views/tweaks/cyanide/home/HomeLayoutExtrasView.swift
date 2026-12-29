@@ -82,6 +82,7 @@ struct HomeLayoutExtrasView: View {
             running = false
             status = ok ? L("Layout applied. On iOS 26+ the transform may reset after rotation or a page swipe.")
                         : L("Layout apply failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.homeLayoutExtrasEnabled = true } }
         }
     }
 
@@ -93,6 +94,7 @@ struct HomeLayoutExtrasView: View {
         } completion: { ok in
             running = false
             status = ok ? L("Stock layout restored.") : L("Restore failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.homeLayoutExtrasEnabled = false } }
         }
     }
 }

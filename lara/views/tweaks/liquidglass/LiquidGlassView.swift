@@ -154,6 +154,7 @@ struct LiquidGlassView: View {
             if result.ok {
                 PreferenceStore.shared.flushPreferencesDaemon(for: .globalPreferences)
                 lara_flush_cfprefsd()
+                syncSavedLiquidGlassKeys()
                 if offerRespring {
                     Alertinator.shared.alert(title: title, body: body, actionLabel: "Respring", action: { mgr.respring() })
                 } else {
@@ -167,6 +168,20 @@ struct LiquidGlassView: View {
         }
     }
     
+    private func syncSavedLiquidGlassKeys() {
+        var active: [String: Bool] = [:]
+        for key in TweakProfileStore.allLiquidGlassKeys {
+            let value = gpCurrentDict[key] as? Bool
+            if key == "SolariumAllowHDR" {
+                let enabled = value ?? true
+                if !enabled { active[key] = false }
+            } else if value == true {
+                active[key] = true
+            }
+        }
+        TweakProfileStore.shared.update { $0.liquidGlassKeys = active }
+    }
+
     func restoreLiquidGlass() {
         do {
             let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -184,6 +199,7 @@ struct LiquidGlassView: View {
                 PreferenceStore.shared.flushPreferencesDaemon(for: .globalPreferences)
                 lara_flush_cfprefsd()
                 gpCurrentDict = restored
+                TweakProfileStore.shared.update { $0.liquidGlassKeys = [:] }
                 Alertinator.shared.alert(title: "Restored Liquid Glass Tweaks!", body: "Respring to see changes.", actionLabel: "Respring", action: { mgr.respring() })
             } else {
                 throw "No Global Prefs file found!"

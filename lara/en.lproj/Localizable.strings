@@ -861,3 +861,16 @@
 "Start" = "Start";
 "Connect" = "Connect";
 "Deactivate RemoteCall" = "Deactivate RemoteCall";
+"Authors, contributors and licenses" = "Authors, contributors and licenses";
+"Diagnostics for your device and runtime" = "Diagnostics for your device and runtime";
+"Fetch the latest signed offsets profile" = "Fetch the latest signed offsets profile";
+"Kernelcache offsets and manual profile values" = "Kernelcache offsets and manual profile values";
+"Fluidity Animations" = "Fluidity Animations";
+"Gravity Lite" = "Gravity Lite";
+"Stage Strip" = "Stage Strip";
+"StatBar Overlay" = "StatBar Overlay";
+"NSBar Overlay" = "NSBar Overlay";
+"NiceBar Lite" = "NiceBar Lite";
+"Location Simulator" = "Location Simulator";
+"Axon Lite" = "Axon Lite";
+"CarPlay without Siri" = "CarPlay without Siri";

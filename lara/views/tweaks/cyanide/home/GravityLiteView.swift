@@ -78,6 +78,7 @@ struct GravityLiteView: View {
             active = ok
             status = ok ? L("Gravity applied. Tap Explosion or Stop.")
                         : L("Gravity could not be applied. Check the log.")
+            TweakProfileStore.shared.setExtraSavedActive("gravityLite", active: ok)
         }
     }
 
@@ -90,6 +91,7 @@ struct GravityLiteView: View {
             running = false
             active = !ok
             status = ok ? L("Gravity stopped; icon positions restored.") : L("Stop did not complete.")
+            if ok { TweakProfileStore.shared.setExtraSavedActive("gravityLite", active: false) }
         }
     }
 

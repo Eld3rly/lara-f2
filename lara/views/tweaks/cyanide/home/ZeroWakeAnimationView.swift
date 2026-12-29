@@ -38,6 +38,7 @@ struct ZeroWakeAnimationView: View {
             running = false
             status = ok ? L("Wake animation zeroed.")
                         : L("Zero Wake Animation failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.zeroWakeAnimation = true } }
         }
     }
 
@@ -49,6 +50,7 @@ struct ZeroWakeAnimationView: View {
         } completion: { _ in
             running = false
             status = L("Undo completed.")
+            TweakProfileStore.shared.update { $0.zeroWakeAnimation = false }
         }
     }
 }

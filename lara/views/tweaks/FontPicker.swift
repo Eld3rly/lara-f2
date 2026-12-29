@@ -206,6 +206,9 @@ struct FontPicker: View {
                     .padding(.vertical, 5)
                     Button(role: .destructive) {
                         let result = FontOverwriteSafety.restore(mgr: mgr, target: selectedTarget.path)
+                        if result.ok {
+                            TweakProfileStore.shared.update { $0.appliedFonts.removeValue(forKey: selectedTarget.path) }
+                        }
                         mgr.logmsg("[Fonts] restore target=\(selectedTarget.rawValue) ok=\(result.ok) \(result.message)")
                     } label: {
                         Label(L("Restore Original Font"), systemImage: "arrow.counterclockwise")
@@ -222,6 +225,9 @@ struct FontPicker: View {
                                 }
                                 let url = URL(fileURLWithPath: font.path)
                                 let result = FontOverwriteSafety.backupAndOverwrite(mgr: mgr, target: selectedTarget.path, sourceURL: url)
+                                if result.ok {
+                                    TweakProfileStore.shared.update { $0.appliedFonts[selectedTarget.path] = font.path }
+                                }
                                 result.ok ? mgr.logmsg("font changed to \(font.name)") : mgr.logmsg("font overwrite refused: \(result.message)")
                             } label: {
                                 Text(font.name)
@@ -429,6 +435,9 @@ struct repofontrow: View {
         Button {
             if iddownloaded, let localurl {
                 let result = FontOverwriteSafety.backupAndOverwrite(mgr: mgr, target: laramgr.fontpath, sourceURL: localurl)
+                if result.ok {
+                    TweakProfileStore.shared.update { $0.appliedFonts[laramgr.fontpath] = localurl.path }
+                }
                 result.ok ? mgr.logmsg("font changed to \(font.name)") : mgr.logmsg("font overwrite refused: \(result.message)")
             } else {
                 Task {

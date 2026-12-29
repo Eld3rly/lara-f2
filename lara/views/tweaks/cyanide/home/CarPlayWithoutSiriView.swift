@@ -82,6 +82,7 @@ struct CarPlayWithoutSiriView: View {
                 running = false
                 switch result {
                 case 0:
+                    TweakProfileStore.shared.setExtraSavedActive("carPlayNoSiri", active: true)
                     status = L("CarPlay works without Siri until the car disconnects.")
                 case 1:
                     status = L("CarPlay isn't connected right now. Apply again while the car shows \"CarPlay Not Available\".")

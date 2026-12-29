@@ -76,6 +76,9 @@ struct SilentAutomationsView: View {
                 working = false
                 authStatus = now
                 status = result == 0 ? LF("%@ saved.", label) : (result == 1 ? L("Sent; not yet saved.") : L("Failed or unsupported."))
+                if result == 0 {
+                    TweakProfileStore.shared.update { $0.silentAutomationsEnabled = hide }
+                }
                 mgr.logmsg("[SilentAutomations] \(label) result=\(result) auth=\(now)")
             }
         }

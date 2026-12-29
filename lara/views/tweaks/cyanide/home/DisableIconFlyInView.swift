@@ -38,6 +38,7 @@ struct DisableIconFlyInView: View {
             running = false
             status = ok ? L("Icon fly-in disabled for this session.")
                         : L("Disable Icon Fly-In failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.disableIconFlyIn = true } }
         }
     }
 
@@ -49,6 +50,7 @@ struct DisableIconFlyInView: View {
         } completion: { _ in
             running = false
             status = L("Undo completed.")
+            TweakProfileStore.shared.update { $0.disableIconFlyIn = false }
         }
     }
 }

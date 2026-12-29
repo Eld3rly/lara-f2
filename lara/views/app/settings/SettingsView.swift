@@ -67,8 +67,26 @@ struct SettingsView: View {
         List {
             Section {
                 AppInfoCell()
-                NavigationLink("Credits", destination: CreditsView())
-                NavigationLink("Device Report", destination: DeviceReportView())
+                NavigationLink {
+                    CreditsView()
+                } label: {
+                    SettingsHubRow(
+                        icon: "heart.text.square.fill",
+                        tint: LaraTheme.accent,
+                        title: L("Credits"),
+                        subtitle: L("Authors, contributors and licenses")
+                    )
+                }
+                NavigationLink {
+                    DeviceReportView()
+                } label: {
+                    SettingsHubRow(
+                        icon: "doc.text.magnifyingglass",
+                        tint: LaraTheme.accent,
+                        title: L("Device Report"),
+                        subtitle: L("Diagnostics for your device and runtime")
+                    )
+                }
             } header: {
                 HeaderLabel(text: "About", icon: "info.circle")
             }
@@ -107,12 +125,17 @@ struct SettingsView: View {
                         }
                     }
                 } label: {
-                    HStack {
-                        Text("Refresh profile")
-                        Spacer()
+                    HStack(spacing: 12) {
+                        SettingsHubRow(
+                            icon: "arrow.triangle.2.circlepath",
+                            tint: LaraTheme.accent,
+                            title: L("Refresh profile"),
+                            subtitle: L("Fetch the latest signed offsets profile")
+                        )
                         if refreshingProfile { ProgressView() }
                     }
                 }
+                .buttonStyle(.plain)
                 .disabled(refreshingProfile)
             } header: {
                 HeaderLabel(text: "Profile", icon: "arrow.triangle.2.circlepath")
@@ -127,7 +150,16 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
 
-                NavigationLink("Modify Offsets", destination: OffsetManagementView())
+                NavigationLink {
+                    OffsetManagementView()
+                } label: {
+                    SettingsHubRow(
+                        icon: "slider.horizontal.3",
+                        tint: LaraTheme.accent,
+                        title: L("Modify Offsets"),
+                        subtitle: L("Kernelcache offsets and manual profile values")
+                    )
+                }
             } header: {
                 HeaderLabel(text: "Exploit", icon: "ant")
             }
@@ -274,8 +306,10 @@ private struct SettingsHubRow: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
+            Spacer(minLength: 0)
         }
         .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -107,6 +107,7 @@ struct StatBarView: View {
         guard mgr.rcready else { return }
         timer?.invalidate()
         running = true
+        TweakProfileStore.shared.setExtraSavedActive("statBar", active: true)
         applyOnce()
         timer = Timer.scheduledTimer(withTimeInterval: max(0.5, refresh), repeats: true) { _ in
             applyOnce()
@@ -117,6 +118,7 @@ struct StatBarView: View {
         timer?.invalidate()
         timer = nil
         running = false
+        TweakProfileStore.shared.setExtraSavedActive("statBar", active: false)
         guard let proc = cyProcPtr(mgr) else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let ok = cy_statbar_stop(proc)

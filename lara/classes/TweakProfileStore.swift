@@ -237,6 +237,8 @@ final class TweakProfileStore: ObservableObject {
     private static let lastPhase1BootKey = "larp.profile.lastPhase1BootTime"
     private static let inFlightKeyStorage = "larp.profile.inFlightKey"
     private static let inFlightNameStorage = "larp.profile.inFlightName"
+    private static let extraActiveIDsKey = "lara.savedTweaks.extraActiveIDs"
+    private static let preferenceOverridesKey = "lara.savedTweaks.preferenceOverrides"
 
     static let systemColorPath = "/System/Library/PrivateFrameworks/CoreUI.framework/DesignLibrary-iOS.bundle/iOSRepositories/DarkStandard.car"
     static let homeBarAssetsPath = "/System/Library/PrivateFrameworks/MaterialKit.framework/Assets.car"
@@ -549,6 +551,117 @@ final class TweakProfileStore: ObservableObject {
         try? data.write(to: profileURL, options: .atomic)
     }
 
+    // MARK: - Additional Saved Tweaks (all non-Larp screens)
+
+    private var extraActiveIDs: Set<String> {
+        Set(defaults.stringArray(forKey: Self.extraActiveIDsKey) ?? [])
+    }
+
+    /// Track a tweak applied from another screen (Cyanide/Status/Fluidity/etc.)
+    /// so Saved Tweaks can list and reapply it together with the Larp effects.
+    func setExtraSavedActive(_ id: String, active: Bool) {
+        var ids = extraActiveIDs
+        if active {
+            ids.insert(id)
+        } else {
+            ids.remove(id)
+        }
+        defaults.set(Array(ids), forKey: Self.extraActiveIDsKey)
+        notifyExternalDefaultsChanged()
+    }
+
+    func isExtraSavedActive(_ id: String) -> Bool {
+        extraActiveIDs.contains(id)
+    }
+
+    private func extraSavedMeta(_ id: String) -> (title: String, subtitle: String)? {
+        switch id {
+        case "fluidity":
+            let open = defaultsDouble("fluidityOpenSpeed", fallback: 0.70)
+            let close = defaultsDouble("fluidityCloseSpeed", fallback: 0.70)
+            return ("Fluidity Animations", String(format: "Open %.2fx · Close %.2fx", open, close))
+        case "gravityLite":
+            return ("Gravity Lite", "Home Screen icon physics")
+        case "stageStrip":
+            return ("Stage Strip", "\(defaultsInt("cy.stagestrip.slots", fallback: 2)) slot(s)")
+        case "statBar":
+            return ("StatBar Overlay", "Status bar battery / CPU / network")
+        case "nsBar":
+            return ("NSBar Overlay", "Network speed overlay")
+        case "niceBar":
+            return ("NiceBar Lite", "Status bar text slots")
+        case "locationSim":
+            return ("Location Simulator", "Mock GPS location")
+        case "axonLite":
+            return ("Axon Lite", "Notification grouping")
+        case "springBoardTools":
+            return ("SpringBoard Tools", "CoreMaterial recipe overrides")
+        case "carPlayNoSiri":
+            return ("CarPlay without Siri", "Lift Siri lock-out")
+        default:
+            return nil
+        }
+    }
+
+    private func extraSavedTitle(_ id: String) -> String {
+        extraSavedMeta(id)?.title ?? id
+    }
+
+    private func extraTitleForID(_ id: String) -> String {
+        extraSavedMeta(id)?.title ?? id
+    }
+
+    // MARK: - Preference-domain overrides (System / Animation / Camera tweaks)
+
+    private var savedPreferenceRecords: [String: [String: Any]] {
+        defaults.dictionary(forKey: Self.preferenceOverridesKey) as? [String: [String: Any]] ?? [:]
+    }
+
+    /// Record the desired values written by System / Animation / Camera
+    /// preference screens. `changes` uses nil to mean "remove key".
+    func updateSavedPreferenceOverrides(domain: String,
+                                        changes: [String: Any?],
+                                        titles: [String: String],
+                                        needsRespring: Bool,
+                                        requiresReboot: Bool) {
+        var records = savedPreferenceRecords
+        for (key, rawValue) in changes {
+            let recordID = "\(domain)|\(key)"
+            if let value = rawValue {
+                records[recordID] = [
+                    "domain": domain,
+                    "key": key,
+                    "title": titles[key] ?? key,
+                    "value": value,
+                    "needsRespring": needsRespring,
+                    "requiresReboot": requiresReboot
+                ]
+            } else {
+                records.removeValue(forKey: recordID)
+            }
+        }
+        defaults.set(records, forKey: Self.preferenceOverridesKey)
+        notifyExternalDefaultsChanged(phase1Changed: true)
+    }
+
+    private func removeSavedPreferenceRecord(id: String) {
+        var records = savedPreferenceRecords
+        records.removeValue(forKey: id)
+        defaults.set(records, forKey: Self.preferenceOverridesKey)
+        notifyExternalDefaultsChanged(phase1Changed: true)
+    }
+
+    func clearSavedPreferenceOverrides(domains: Set<String>) {
+        var records = savedPreferenceRecords
+        for (id, record) in records {
+            if let domain = record["domain"] as? String, domains.contains(domain) {
+                records.removeValue(forKey: id)
+            }
+        }
+        defaults.set(records, forKey: Self.preferenceOverridesKey)
+        notifyExternalDefaultsChanged(phase1Changed: true)
+    }
+
     // MARK: - Derived External States
 
     private func enabledDirtyZeroTweaks() -> [ZeroTweak] {
@@ -810,6 +923,31 @@ final class TweakProfileStore: ObservableObject {
             })
         }
 
+        // Phase 2: other tracked tweaks from the rest of the app
+        // (Cyanide/Status/Fluidity/etc. screens).
+        for id in extraActiveIDs.sorted() {
+            guard let meta = extraSavedMeta(id) else { continue }
+            items.append(SavedTweakItem(id: "extra:\(id)", title: meta.title, subtitle: meta.subtitle, tier: .springBoard) { [weak self] in
+                self?.setExtraSavedActive(id, active: false)
+            })
+        }
+
+        // Phase 1: System / Animation / Camera preference-domain tweaks.
+        for (recordID, record) in savedPreferenceRecords.sorted(by: { $0.key < $1.key }) {
+            let domain = record["domain"] as? String ?? ""
+            let key = record["key"] as? String ?? recordID
+            let title = record["title"] as? String ?? key
+            let needsReboot = record["requiresReboot"] as? Bool ?? false
+            items.append(SavedTweakItem(
+                id: "pref:\(recordID)",
+                title: title,
+                subtitle: "\(domain) · \(key)" + (needsReboot ? " · reboot" : ""),
+                tier: .system
+            ) { [weak self] in
+                self?.removeSavedPreferenceRecord(id: recordID)
+            })
+        }
+
         return items
     }
 
@@ -842,9 +980,12 @@ final class TweakProfileStore: ObservableObject {
         let snapshot = profile
         let dzTweaks = enabledDirtyZeroTweaks()
         let otaDisabled = defaults.bool(forKey: "lara.ota.disabled")
+        let stDisabled = defaults.bool(forKey: "lara.screentime.disabled")
         let sblActive = snowBoardLiteActive
         let liveWP = liveWPActive
         let pcLevel = powercuffLevel
+        let prefRecords = savedPreferenceRecords
+        let extraIDs = extraActiveIDs
         let hasLivePhase = !phase2Items.isEmpty
         let generation = mgr.lifecycleGeneration
         let canUseRC = mgr.rcready && !mgr.appInBackground && !mgr.lifecycleTeardownInFlight
@@ -863,8 +1004,10 @@ final class TweakProfileStore: ObservableObject {
             if snapshot.showHiddenIconsEnabled { stepCount += 1 }
             if snapshot.lockScreenDurationEnabled { stepCount += 1 }
             if otaDisabled { stepCount += 1 }
+            if stDisabled { stepCount += 1 }
             if snapshot.callRecordingSilenced { stepCount += 1 }
             if snapshot.watchPairingOverrideEnabled { stepCount += 1 }
+            if !prefRecords.isEmpty { stepCount += 1 }
         } else {
             let rcFlags: [Bool] = [
                 snapshot.snowEnabled, snapshot.animeClockEnabled, snapshot.gravityShakeEnabled,
@@ -879,6 +1022,7 @@ final class TweakProfileStore: ObservableObject {
                 snapshot.fastLockXAlwaysOn, snapshot.silentAutomationsEnabled
             ]
             stepCount += rcFlags.filter { $0 }.count
+            stepCount += extraIDs.count
             if pcLevel != "off" { stepCount += 1 }
         }
 
@@ -1061,6 +1205,60 @@ final class TweakProfileStore: ObservableObject {
                         }
                     } else {
                         report("Watch Pairing Override", .skipped, "Needs SBX")
+                    }
+                }
+
+                if stDisabled {
+                    if mgr.vfsready {
+                        guarded("screenTime", "Screen Time Disabled") {
+                            let ok = screentime_disable(true, true, false, false)
+                            if ok { needsReboot = true }
+                            return (ok ? .applied : .failed, ok ? "Reboot required" : "screentime_disable failed")
+                        }
+                    } else {
+                        report("Screen Time Disabled", .skipped, "Needs VFS")
+                    }
+                }
+
+                if !prefRecords.isEmpty {
+                    if mgr.sbxready || mgr.vfsready {
+                        guarded("preferences", "System Preferences") {
+                            var perDomain: [PrefDomain: [String: Any?]] = [:]
+                            for (_, record) in prefRecords {
+                                guard let domainRaw = record["domain"] as? String,
+                                      let domain = PrefDomain(rawValue: domainRaw),
+                                      let key = record["key"] as? String,
+                                      let value = record["value"] else { continue }
+                                perDomain[domain, default: [:]][key] = value
+                            }
+                            var okAll = true
+                            var respring = false
+                            var reboot = false
+                            var failures: [String] = []
+                            for (domain, changes) in perDomain.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+                                let res = PreferenceStore.shared.write(
+                                    changes: changes, to: domain, mgr: mgr, saveOriginals: false
+                                )
+                                if res.ok {
+                                    PreferenceStore.shared.flushPreferencesDaemon(for: domain)
+                                    if domain.needsRespring { respring = true }
+                                    if domain.requiresReboot { reboot = true }
+                                } else {
+                                    okAll = false
+                                    failures.append("\(domain.rawValue): \(res.message)")
+                                }
+                            }
+                            if respring {
+                                lara_flush_cfprefsd()
+                                needsRespring = true
+                            }
+                            if reboot { needsReboot = true }
+                            return (okAll ? .applied : .failed,
+                                    okAll ? "\(prefRecords.count) preference(s) applied"
+                                          : failures.joined(separator: "; "))
+                        }
+                    } else {
+                        report("System Preferences", .skipped, "Needs VFS or SBX")
                     }
                 }
 
@@ -1345,6 +1543,117 @@ final class TweakProfileStore: ObservableObject {
                     } else {
                         for (enabled, _, name) in rcFlags where enabled {
                             report(name, .skipped, "Needs RC")
+                        }
+                    }
+                }
+
+                if !extraIDs.isEmpty {
+                    let knownExtraIDs: Set<String> = [
+                        "fluidity", "gravityLite", "stageStrip", "statBar", "nsBar",
+                        "niceBar", "locationSim", "axonLite", "springBoardTools", "carPlayNoSiri"
+                    ]
+                    let runnable = extraIDs.filter { knownExtraIDs.contains($0) }
+                    for id in extraIDs.subtracting(runnable).sorted() {
+                        report(extraTitleForID(id), .skipped, "Unknown saved tweak")
+                    }
+                    if !runnable.isEmpty {
+                        if canUseRC, let proc = mgr.sbProc, mgr.lifecycleGeneration == generation, ch_remote_begin_operation() {
+                            defer { ch_remote_end_operation() }
+                            ch_remote_set_session(proc)
+                            let cyProc = Unmanaged.passUnretained(proc).toOpaque()
+                            for id in runnable.sorted() {
+                                switch id {
+                                case "fluidity":
+                                    guarded("fluidity", "Fluidity Animations") {
+                                        let (ok, msg) = FluidityAnimationController.reapplySaved(mgr: mgr)
+                                        return (ok ? .applied : .failed, msg)
+                                    }
+                                case "gravityLite":
+                                    guarded("gravityLite", "Gravity Lite") {
+                                        let dock = self.defaults.bool(forKey: "ch_gravity_dock")
+                                        let rot = self.defaults.object(forKey: "ch_gravity_rotation") as? Bool ?? true
+                                        let mag = self.defaultsDouble("ch_gravity_magnitude", fallback: 1.0)
+                                        let bnc = self.defaultsDouble("ch_gravity_bounce", fallback: 0.25)
+                                        let fri = self.defaultsDouble("ch_gravity_friction", fallback: 0.1)
+                                        let res = self.defaultsDouble("ch_gravity_resistance", fallback: 0.0)
+                                        let ang = self.defaultsDouble("ch_gravity_angular", fallback: 0.0)
+                                        let exp = self.defaultsDouble("ch_gravity_explosion", fallback: 0.5)
+                                        let ok = ch_gravity_apply_ex(dock, rot, mag, bnc, fri, res, ang, exp)
+                                        return (ok ? .applied : .failed, ok ? "Applied" : "Failed")
+                                    }
+                                case "stageStrip":
+                                    guarded("stageStrip", "Stage Strip") {
+                                        let slots = Int32(max(1, min(4, self.defaultsInt("cy.stagestrip.slots", fallback: 2))))
+                                        let ok = cy_stagestrip_apply(cyProc, slots)
+                                        if ok { cy_stagestrip_start_loop() }
+                                        return (ok ? .applied : .failed, "\(slots) slot(s)")
+                                    }
+                                case "statBar":
+                                    guarded("statBar", "StatBar Overlay") {
+                                        let c = self.defaults.object(forKey: "cy.statbar.celsius") as? Bool ?? true
+                                        let n = self.defaults.object(forKey: "cy.statbar.showNet") as? Bool ?? true
+                                        let cpu = self.defaults.object(forKey: "cy.statbar.showCPU") as? Bool ?? true
+                                        let lab = self.defaults.object(forKey: "cy.statbar.showLabels") as? Bool ?? true
+                                        let only = self.defaults.bool(forKey: "cy.statbar.networkOnly")
+                                        let ok = cy_statbar_apply(cyProc, c, n, cpu, lab, only)
+                                        return (ok ? .applied : .failed, ok ? "Applied" : "Failed")
+                                    }
+                                case "nsBar":
+                                    guarded("nsBar", "NSBar Overlay") {
+                                        let pos = Int32(self.defaultsInt("cy.nsbar.position", fallback: 0))
+                                        let ok = cy_nsbar_apply(cyProc, pos)
+                                        return (ok ? .applied : .failed, ok ? "Applied" : "Failed")
+                                    }
+                                case "niceBar":
+                                    guarded("niceBar", "NiceBar Lite") {
+                                        let json = self.defaults.string(forKey: "cy.nicebar.savedConfig") ?? ""
+                                        guard !json.isEmpty else { return (.skipped, "No saved slot config") }
+                                        let ok = json.withCString { cy_nicebarlite_apply(cyProc, $0) }
+                                        return (ok ? .applied : .failed, ok ? "Applied" : "Failed")
+                                    }
+                                case "locationSim":
+                                    guarded("locationSim", "Location Simulator") {
+                                        guard let lat = Double(self.defaults.string(forKey: "cy.locsim.lat") ?? ""),
+                                              let lon = Double(self.defaults.string(forKey: "cy.locsim.lon") ?? ""),
+                                              let alt = Double(self.defaults.string(forKey: "cy.locsim.alt") ?? ""),
+                                              let hacc = Double(self.defaults.string(forKey: "cy.locsim.hacc") ?? ""),
+                                              let vacc = Double(self.defaults.string(forKey: "cy.locsim.vacc") ?? "") else {
+                                            return (.skipped, "Invalid coordinates")
+                                        }
+                                        let host = self.defaults.string(forKey: "cy.locsim.host") ?? "Maps"
+                                        let launch = self.defaults.object(forKey: "cy.locsim.launch") as? Bool ?? true
+                                        let strict = self.defaults.bool(forKey: "cy.locsim.strict")
+                                        let ok = host.withCString {
+                                            cy_locationsim_apply(lat, lon, alt, hacc, vacc, $0, launch, strict)
+                                        }
+                                        return (ok ? .applied : .failed, ok ? "Simulation started" : "Failed")
+                                    }
+                                case "axonLite":
+                                    guarded("axonLite", "Axon Lite") {
+                                        let ok = ch_axonlite_apply()
+                                        return (ok ? .applied : .failed, ok ? "Applied" : "Waiting for Notification Center")
+                                    }
+                                case "springBoardTools":
+                                    guarded("springBoardTools", "SpringBoard Tools") {
+                                        var why = [CChar](repeating: 0, count: 512)
+                                        let ok = ch_sbmat_apply_saved(&why, why.count)
+                                        return (ok ? .applied : .failed, ok ? "Applied" : String(cString: why))
+                                    }
+                                case "carPlayNoSiri":
+                                    guarded("carPlayNoSiri", "CarPlay without Siri") {
+                                        let result = Int(ch_carplay_apply())
+                                        if result == 0 { return (.applied, "Applied") }
+                                        if result == 1 { return (.skipped, "CarPlay not connected") }
+                                        return (.failed, "Result \(result)")
+                                    }
+                                default:
+                                    break
+                                }
+                            }
+                        } else {
+                            for id in runnable.sorted() {
+                                report(self.extraTitleForID(id), .skipped, "Needs RC")
+                            }
                         }
                     }
                 }
@@ -1952,6 +2261,17 @@ final class TweakProfileStore: ObservableObject {
         }
         if snapshot.fastLockXAlwaysOn { _ = cy_fastlockx_disable_always_on(cyProc) }
         if snapshot.silentAutomationsEnabled { _ = cy_silentautomations_set(cyProc, false) }
+
+        let extras = extraActiveIDs
+        if extras.contains("gravityLite") { _ = ch_gravity_stop() }
+        if extras.contains("stageStrip") {
+            _ = cy_stagestrip_stop(cyProc)
+            cy_stagestrip_forget()
+        }
+        if extras.contains("statBar") { _ = cy_statbar_stop(cyProc) }
+        if extras.contains("nsBar") { _ = cy_nsbar_stop(cyProc) }
+        if extras.contains("niceBar") { _ = cy_nicebarlite_stop(cyProc) }
+        if extras.contains("axonLite") { _ = ch_axonlite_stop() }
     }
 
     private func fileBackupEntry(_ kind: BackupKind, urls: [URL], canRestore: Bool) -> BackupEntry {
@@ -2007,6 +2327,8 @@ final class TweakProfileStore: ObservableObject {
 
     private func resetTweakUserDefaults() {
         resetDirtyZeroSelection()
+        defaults.removeObject(forKey: Self.extraActiveIDsKey)
+        defaults.removeObject(forKey: Self.preferenceOverridesKey)
         defaults.set(false, forKey: "SnowBoardLiteEnabled")
         defaults.set(false, forKey: "LiveWPEnabled")
         defaults.set("off", forKey: "cy.powercuff.level")

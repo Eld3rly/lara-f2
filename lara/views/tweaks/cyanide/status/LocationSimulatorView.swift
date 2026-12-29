@@ -100,6 +100,7 @@ struct LocationSimulatorView: View {
             DispatchQueue.main.async {
                 working = false
                 status = ok ? L("Simulation started.") : L("Simulation failed. Check the log.")
+                TweakProfileStore.shared.setExtraSavedActive("locationSim", active: ok)
                 mgr.logmsg("[LocationSim] apply ok=\(ok)")
             }
         }
@@ -114,6 +115,7 @@ struct LocationSimulatorView: View {
             DispatchQueue.main.async {
                 working = false
                 status = ok ? L("Restore request sent.") : L("Restore failed. Check the log.")
+                if ok { TweakProfileStore.shared.setExtraSavedActive("locationSim", active: false) }
                 mgr.logmsg("[LocationSim] stop ok=\(ok)")
             }
         }

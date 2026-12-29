@@ -72,6 +72,10 @@ struct PowercuffView: View {
             DispatchQueue.main.async {
                 working = false
                 status = ok ? LF("Applied thermal level: %@.", lvl) : L("Powercuff failed. Check the log.")
+                if ok {
+                    UserDefaults.standard.set(lvl, forKey: "cy.powercuff.level")
+                    TweakProfileStore.shared.notifyExternalDefaultsChanged()
+                }
                 mgr.logmsg("[Powercuff] \(lvl) ok=\(ok)")
             }
         }

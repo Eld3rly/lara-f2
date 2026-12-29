@@ -39,6 +39,7 @@ struct LockedPreviewsView: View {
                 .disabled(working || !mgr.rcready)
                 Button {
                     cy_lockedpreviews_forget()
+                    TweakProfileStore.shared.update { $0.lockedPreviewsEnabled = false }
                     status = L("Forgot saved state.")
                 } label: {
                     Label(L("Forget Saved State"), systemImage: "xmark.circle")
@@ -64,6 +65,9 @@ struct LockedPreviewsView: View {
                 working = false
                 relockPending = cy_lockedpreviews_relock_pending()
                 status = ok ? LF("%@ succeeded.", label) : LF("%@ failed. Check the log.", label)
+                if ok {
+                    TweakProfileStore.shared.update { $0.lockedPreviewsEnabled = (label == L("Apply")) }
+                }
                 mgr.logmsg("[LockedPreviews] \(label) ok=\(ok)")
             }
         }

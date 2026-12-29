@@ -14,25 +14,6 @@ struct TweaksView: View {
     var body: some View {
         List {
                 Section {
-                    HStack(spacing: 14) {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 46, height: 46)
-                            .overlay(Image(systemName: "paintbrush.pointed.fill")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(.white))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(L("Tweaks & Customization")).font(.headline)
-                            Text(L("Effects, layout, apps, system and tools"))
-                                .font(.caption).foregroundColor(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 4)
-                }
-                .laraCardRow()
-
-                Section {
                     if let next = TweakProfileStore.shared.nextRecommendedPhase {
                         NavigationLink(destination: SavedTweaksDetailView(mgr: mgr)) {
                             Label {

@@ -110,6 +110,10 @@ struct LiveWPView: View {
             let ok = work(proc)
             DispatchQueue.main.async {
                 status = ok ? LF("%@ succeeded.", label) : LF("%@ failed. Check the log.", label)
+                if ok {
+                    if label == L("Apply") { enabled = true }
+                    else if label == L("Stop") { enabled = false }
+                }
                 mgr.logmsg("[LiveWP] \(label) ok=\(ok)")
             }
         }

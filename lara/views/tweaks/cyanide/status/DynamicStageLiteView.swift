@@ -67,6 +67,7 @@ struct DynamicStageLiteView: View {
                 working = false
                 running = cy_stagestrip_running()
                 status = ok ? L("Dynamic Stage Lite installed.") : L("Install failed. Check the log.")
+                if ok { TweakProfileStore.shared.update { $0.dynamicStageEnabled = true } }
                 mgr.logmsg("[DynamicStageLite] apply ok=\(ok) slots=\(slots)")
             }
         }
@@ -83,6 +84,7 @@ struct DynamicStageLiteView: View {
                 working = false
                 running = cy_stagestrip_running()
                 status = ok ? L("Stopped.") : L("Stop incomplete; respring to clear.")
+                TweakProfileStore.shared.update { $0.dynamicStageEnabled = false }
                 mgr.logmsg("[DynamicStageLite] stop ok=\(ok)")
             }
         }

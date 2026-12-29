@@ -1442,3 +1442,16 @@
 "Found exploit successful" = "Found exploit successful";
 "Connect" = "Подключить";
 "Deactivate RemoteCall" = "Деактивировать RemoteCall";
+"Authors, contributors and licenses" = "Авторы, участники и лицензии";
+"Diagnostics for your device and runtime" = "Диагностика устройства и runtime";
+"Fetch the latest signed offsets profile" = "Загрузить свежий подписанный профиль оффсетов";
+"Kernelcache offsets and manual profile values" = "Оффсеты kernelcache и ручные значения профиля";
+"Fluidity Animations" = "Анимации Fluidity";
+"Gravity Lite" = "Gravity Lite";
+"Stage Strip" = "Stage Strip";
+"StatBar Overlay" = "Оверлей StatBar";
+"NSBar Overlay" = "Оверлей NSBar";
+"NiceBar Lite" = "NiceBar Lite";
+"Location Simulator" = "Симулятор геолокации";
+"Axon Lite" = "Axon Lite";
+"CarPlay without Siri" = "CarPlay без Siri";

@@ -108,6 +108,7 @@ struct SBCustomizerExtrasView: View {
             running = false
             status = ok ? L("Applied. Respring to refresh the Home Screen.")
                         : L("Apply failed or was partial. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.sbCustomizerExtrasEnabled = true } }
         }
     }
 

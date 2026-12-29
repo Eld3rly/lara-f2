@@ -139,11 +139,13 @@ struct santanderdirview: View {
                         Spacer()
                     }
                 }
+                .listRowBackground(Color(red: 0.105, green: 0.105, blue: 0.135))
             } else if model.shownitems.isEmpty {
                 Section {
                     Text(L(model.emptymsg ?? "Directory is empty."))
                         .foregroundColor(.secondary)
                 }
+                .listRowBackground(Color(red: 0.105, green: 0.105, blue: 0.135))
             } else {
                 Section {
                     ForEach(model.shownitems) { entry in
@@ -210,6 +212,7 @@ struct santanderdirview: View {
                         Text("This file manager is powered by vfs namecache lookups, not full directory enumeration. It may display inaccurate information.")
                     }
                 }
+                .listRowBackground(Color(red: 0.105, green: 0.105, blue: 0.135))
             }
         }
         .navigationTitle(item.path == "/" ? "/" : item.name)

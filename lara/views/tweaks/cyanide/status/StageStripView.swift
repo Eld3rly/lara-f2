@@ -66,6 +66,7 @@ struct StageStripView: View {
                 working = false
                 running = cy_stagestrip_running()
                 status = ok ? L("Stage Strip started.") : L("Start failed. Check the log.")
+                TweakProfileStore.shared.setExtraSavedActive("stageStrip", active: ok)
                 mgr.logmsg("[StageStrip] apply ok=\(ok) slots=\(slots)")
             }
         }
@@ -82,6 +83,7 @@ struct StageStripView: View {
                 working = false
                 running = cy_stagestrip_running()
                 status = ok ? L("Stopped.") : L("Stop incomplete; respring to clear.")
+                TweakProfileStore.shared.setExtraSavedActive("stageStrip", active: false)
                 mgr.logmsg("[StageStrip] stop ok=\(ok)")
             }
         }

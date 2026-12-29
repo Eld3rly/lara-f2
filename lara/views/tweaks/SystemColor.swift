@@ -310,6 +310,13 @@ struct SystemColor: View {
 
         let res = mgr.lara_overwritefile(target: syspath, source: tmp)
         status = res.ok ? L("Patched!") : LF("Failed: %@", res.message)
+        if res.ok {
+            var overrides: [String: [UInt8]] = [:]
+            for e in parsedentries {
+                overrides[e.name] = [e.r, e.g, e.b, e.a]
+            }
+            TweakProfileStore.shared.update { $0.systemColorOverrides = overrides }
+        }
 
         try? FileManager.default.removeItem(atPath: tmp)
     }

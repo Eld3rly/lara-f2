@@ -96,6 +96,7 @@ struct LockScreenDurationView: View {
                     if ok {
                         current = remove ? 0 : value
                         status = L("Preference written. Respring to apply.")
+                        TweakProfileStore.shared.update { $0.lockScreenDurationEnabled = !remove }
                     } else {
                         status = L("Failed to write the preference. Check the log.")
                     }
@@ -116,6 +117,7 @@ struct LockScreenDurationView: View {
                     if result.ok {
                         current = remove ? 0 : value
                         status = L("Preference written. Respring to apply.")
+                        TweakProfileStore.shared.update { $0.lockScreenDurationEnabled = !remove }
                     } else {
                         status = result.message
                     }

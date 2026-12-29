@@ -38,6 +38,7 @@ struct HideNewAppDotsView: View {
             running = false
             status = ok ? L("New app dots hidden for this session.")
                         : L("Hide New App Dots failed or was partial. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.hideNewAppDots = true } }
         }
     }
 
@@ -49,6 +50,7 @@ struct HideNewAppDotsView: View {
         } completion: { _ in
             running = false
             status = L("Undo completed.")
+            TweakProfileStore.shared.update { $0.hideNewAppDots = false }
         }
     }
 }

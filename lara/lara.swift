@@ -86,9 +86,7 @@ struct lara: App {
 
                 if showfmintabs {
                     Tab(L("Files"), systemImage: "folder.fill", value: taboptions.files) {
-                        LaraBackgroundScreen(isActive: selectedtab == .files) {
-                            SantanderView(startPath: "/")
-                        }
+                        SantanderView(startPath: "/")
                     }
                 }
 
