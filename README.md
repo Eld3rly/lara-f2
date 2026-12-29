@@ -53,6 +53,10 @@ hardening, device and tweak fixes, diagnostics, and release builds.
 - **Diagnostics & build quality**: signed-profile rejection reasons surfaced in logs/UI,
   permanent HomePreview Swift 6.2 type-check fix, APFS parent-namecache resolution,
   in-place VFS overwrite growth within a UBC page span, and safer profile/CI build scripts.
+- **Larp-iOS customization & saved profile** (integrated by Eld3rly from Lumid-Off/Larp-iOS):
+  live Gravity with shake/tilt, Home Screen Snow, Anime Clock, Dynamic Island Glow, status
+  bar colors/clock formats, Icon Shapes, Saved Tweaks profile with two-phase respring-aware
+  restore, Panic Guard, Backup Manager, JSON export/import, and full Russian localization.
 
 **Verified locally on:** iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`).
 
@@ -135,8 +139,8 @@ runtime path.
 - **Device Report** — Settings → Device Report builds a shareable diagnostic report with
   device/build identity, profile state/rejection reason, PAC/x1/wide-VA flags, runtime and
   RemoteCall state, and filtered `lara.log` excerpts.
-- **Localization** — English, Simplified Chinese (`zh-Hans`), Traditional Chinese
-  (`zh-Hant`); selection in Settings → Language.
+- **Localization** — English, Russian (`ru`), Simplified Chinese (`zh-Hans`), Traditional
+  Chinese (`zh-Hant`); selection in Settings → Language.
 
 ---
 
@@ -287,7 +291,8 @@ scripts/, lara.xcodeproj        build files
   - `RyoKamui` — APFS parent-namecache path resolution;
   - `jacobyz211` — Cyanide Beta 6 SBCustomizer, Drag Coefficient, journal undo and Dock grid
     fixes;
-  - `cudatuda` — APFS immutable/internal flag clearing for 3 App Bypass.
+  - `cudatuda` — APFS immutable/internal flag clearing for 3 App Bypass;
+  - **Lumid-Off / Larp-iOS** — customization suite (Gravity, Home Snow, Anime Clock, Dynamic Island Glow, status bar colors/clock, Icon Shapes), Saved Tweaks profile with two-phase restore / Panic Guard / Backup Manager / profile export-import, Russian localization base and runtime churn tuning; integrated and unified into Better lara-f2 by Eld3rly. Larp contributors: **rodrise1337** (runtime tuning, complete Russian localization) and **Mak5er** (Saved Tweaks profile / restore pipeline / backup manager / export-import). FlexClock anime clock artwork is credited to **tr3tol**.
 - **libkrw** — libkrw-style kernel R/W API conventions.
 - **CVE-2026-132412** — public decmpfs uninitialized-page leak writeup
   (<https://willenborg.dev/blog/missed-a-spot/>), used as a KASLR slide oracle where the

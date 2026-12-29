@@ -47,8 +47,14 @@ struct TweaksView: View {
     }
 
     @ViewBuilder private var deviceTools: some View {
+        Section(header: HeaderLabel(text: "Saved Profile", icon: "bookmark.circle.fill")) {
+            NavigationLink("Saved Tweaks", destination: SavedTweaksDetailView(mgr: mgr))
+        }
+
         Section(header: HeaderLabel(text: "SpringBoard", icon: "house")) {
-            NavigationLink("RemoteCall Customizer", destination: RemoteView(mgr: mgr))
+            NavigationLink("Effects & Customization", destination: RemoteView(mgr: mgr))
+                .disabled(!mgr.rcready)
+            NavigationLink("Icon Shapes", destination: IconShapesView(mgr: mgr))
                 .disabled(!mgr.rcready)
             NavigationLink("Liquid Glass", destination: LiquidGlassView())
                 .disabled(!mgr.vfsready)

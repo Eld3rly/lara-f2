@@ -658,6 +658,13 @@ final class laramgr: ObservableObject {
             print(String(format: "[lifecycle] resumeAfterBackground carrier=%d hadRc=%d resume_ms=%.1f attempt=%d", result, self.wasRcReadyBeforeLifecycle ? 1 : 0, resumeMs, attempt + 1))
             fflush(stdout)
             guard result == 0 else {
+                // Nothing to rebuild when no RemoteCall session was active:
+                // retrying only churns ANE model loads and can trigger the
+                // aned tag-check panic. Mirrors the Larp tuning (v9-v12).
+                guard self.wasRcReadyBeforeLifecycle else {
+                    self.logmsg("lifecycle foreground: carrier resume returned \(result) (no RC session; not retrying)")
+                    return
+                }
                 // On MTE hardware the socket carrier may legitimately be unable
                 // to resume; retrying forever only floods the log/ANE and can
                 // trip the watchdog (#213). Stop immediately on MTE and bound
@@ -1332,13 +1339,13 @@ final class laramgr: ObservableObject {
         logmsg("initializing remote call on \(process)...")
         // Watchdog: UI must never stay "Running..." forever if a target/MTE
         // wait stalls in RemoteCall init.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20.0) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 31.0) { [weak self] in
             guard let self else { return }
             guard self.rcrunning && self.rcInitSeq == initSeq && !self.rcready else { return }
             self.rcInitSeq += 1
             self.rcrunning = false
-            self.rcLastError = "RemoteCall init timed out after 20s"
-            self.logmsg("remote call init timed out after 20s on \(process) (generation \(generation))")
+            self.rcLastError = "RemoteCall init timed out after 31s"
+            self.logmsg("remote call init timed out after 31s on \(process) (generation \(generation))")
             completion?(false)
         }
         

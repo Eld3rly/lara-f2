@@ -24,6 +24,19 @@
 #import "ota.h"
 #import "screentime.h"
 #import "classes/cyanide_home/CHome.h"
+NSString *lara_flexclock(RemoteCall *proc, bool enabled, bool animated,
+                         double height, double offset, NSString *tintHex, bool seconds);
+NSString *lara_live_gravity(RemoteCall *proc, bool enabled, double strength, double bounce);
+NSString *lara_live_gravity_toggle(RemoteCall *proc);
+NSString *lara_live_gravity_motion(RemoteCall *proc);
+NSString *lara_home_snow(RemoteCall *proc, bool enabled, double density,
+                         double size, double speed, bool fillScreen);
+NSString *lara_icon_shapes(RemoteCall *proc, bool enabled, int shape);
+NSString *lara_status_clock(RemoteCall *proc, bool enabled, NSString *format);
+NSString *status_bar_apply_colors(RemoteCall *proc, bool enabled, NSString *paletteJSON);
+NSString *dynamic_island_apply_native(RemoteCall *proc, bool enabled,
+                                      double red, double green, double blue,
+                                      double radius, double opacity, bool keepVisible);
 #import "classes/TweakLoader.h"
 void cy_clear_external_proc(void);
 void cy_clear_external_proc_preserving_theme(bool preserveTheme);
