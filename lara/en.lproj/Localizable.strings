@@ -786,3 +786,8 @@
 "Copy Report" = "Copy Report";
 "Share Report" = "Share Report";
 "Report copied to clipboard" = "Report copied to clipboard";
+"Session" = "Session";
+"History" = "History";
+"No saved logs yet" = "No saved logs yet";
+"Showing last %d KB · total %d KB — use Share for full logs" = "Showing last %d KB · total %d KB — use Share for full logs";
+"Total %d KB on disk (multiple sessions)" = "Total %d KB on disk (multiple sessions)";

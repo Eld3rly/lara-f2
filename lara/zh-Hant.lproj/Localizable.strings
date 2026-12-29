@@ -786,3 +786,8 @@
 "Copy Report" = "複製報告";
 "Share Report" = "分享報告";
 "Report copied to clipboard" = "報告已複製到剪貼簿";
+"Session" = "本次工作階段";
+"History" = "歷史記錄";
+"No saved logs yet" = "尚無已儲存的日誌";
+"Showing last %d KB · total %d KB — use Share for full logs" = "顯示最後 %d KB · 共 %d KB — 使用分享取得完整日誌";
+"Total %d KB on disk (multiple sessions)" = "磁碟上共 %d KB（多次工作階段）";

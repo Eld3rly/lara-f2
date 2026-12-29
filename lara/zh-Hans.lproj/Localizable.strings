@@ -786,3 +786,8 @@
 "Copy Report" = "复制报告";
 "Share Report" = "分享报告";
 "Report copied to clipboard" = "报告已复制到剪贴板";
+"Session" = "本次会话";
+"History" = "历史记录";
+"No saved logs yet" = "暂无已保存的日志";
+"Showing last %d KB · total %d KB — use Share for full logs" = "显示最后 %d KB · 共 %d KB — 使用分享获取完整日志";
+"Total %d KB on disk (multiple sessions)" = "磁盘上共 %d KB（多次会话）";
