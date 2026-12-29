@@ -55,6 +55,7 @@ struct SettingsView: View {
                 Section(header: HeaderLabel(text: "About", icon: "info.circle")) {
                     AppInfoCell()
                     NavigationLink("Credits", destination: CreditsView())
+                    NavigationLink("Device Report", destination: DeviceReportView())
                 }
 
                 Section(header: HeaderLabel(text: "Profile", icon: "arrow.triangle.2.circlepath")) {

@@ -89,6 +89,16 @@ exact `hw.machine` + `kern.osversion` and fails closed when a profile is missing
 incomplete. There are no hardcoded offset tables or machine/build compatibility gates in the
 runtime path.
 
+### Device support status
+
+| Device / class | Status | Notes |
+|---|---|---|
+| iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) | **Verified** | Maintainer device; build 95 tested end-to-end. |
+| iPhone19,3 / arm64e.x1 / iPhone Duo | **Fork-tested, retest requested** | `CPU_SUBTYPE_ARM64E_X1` PAC detection, wide-VA IPC table handling, shared-cache slide translation, target-copy shared page for tagged heap pointers. |
+| iPad 9 (`iPad12,1`, A13) | **Fork-tested, retest requested** | Transient `kread64` retries and OTA launchd RemoteCall fallback/retry ported from `cool3401`. |
+| M1 iPad (`iPad13,4`, `24A446`) | **Profile available, diagnostics needed** | Remote signed profile is served by the profile DB; wide-VA aperture/PTOV handling is present. Share a Device Report if init fails. |
+| Other iOS 27.0–27.2.1 devices | **Profile-driven** | Support depends on a valid signed profile plus the shared MTE/wide-VA carrier path; use Settings → Device Report when reporting issues. |
+
 ---
 
 ## Features
@@ -120,6 +130,9 @@ runtime path.
   SBCustomizer, Gravity, Gravity Lite, Snow, IconBounce, Cylinder, IconShapes, and
   SnowBoard Lite themes.
 - **Cylinder-Reborn / Fluidity ports** — bundled Lua effects and animation-speed tweaks.
+- **Device Report** — Settings → Device Report builds a shareable diagnostic report with
+  device/build identity, profile state/rejection reason, PAC/x1/wide-VA flags, runtime and
+  RemoteCall state, and filtered `lara.log` excerpts.
 - **Localization** — English, Simplified Chinese (`zh-Hans`), Traditional Chinese
   (`zh-Hant`); selection in Settings → Language.
 

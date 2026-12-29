@@ -781,3 +781,8 @@
 "Terminus profile block missing or invalid — see log" = "缺少 Terminus 配置块或配置无效 — 请查看日志";
 "Maintainer of Better lara-f2 — Terminus Beta-5 integration, iPhone18.x MTE fixes, 3 App Bypass, tweak fixes and releases" = "Better lara-f2 维护者 — Terminus Beta-5 集成、iPhone18.x MTE 修复、3 App Bypass、调整修复与版本发布";
 "lara-f2 upstream — base project for Better lara-f2" = "lara-f2 上游项目 — Better lara-f2 的基础";
+"Device Report" = "设备报告";
+"Refresh Report" = "刷新报告";
+"Copy Report" = "复制报告";
+"Share Report" = "分享报告";
+"Report copied to clipboard" = "报告已复制到剪贴板";
