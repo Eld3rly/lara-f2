@@ -772,7 +772,6 @@
 "Animation Tweaks" = "Твики анимации";
 "System Tweaks" = "Системные твики";
 "Flag Flipper" = "Flag Flipper";
-"Tweak Loader" = "Загрузчик твиков";
 "VFS only (skips sandbox escape)" = "Только VFS (без побега из песочницы)";
 "MTE hardware detected: socket-carrier-only mode; ANE DMA disabled." = "Обнаружено оборудование MTE: режим только socket-carrier; ANE DMA отключён.";
 "MTE hardware: socket carrier required (ANE fallback refused) — see log" = "Оборудование MTE: требуется socket carrier (фолбэк на ANE отклонён) — см. лог";

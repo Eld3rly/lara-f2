@@ -37,7 +37,6 @@ NSString *status_bar_apply_colors(RemoteCall *proc, bool enabled, NSString *pale
 NSString *dynamic_island_apply_native(RemoteCall *proc, bool enabled,
                                       double red, double green, double blue,
                                       double radius, double opacity, bool keepVisible);
-#import "classes/TweakLoader.h"
 void cy_clear_external_proc(void);
 void cy_clear_external_proc_preserving_theme(bool preserveTheme);
 void cy_clear_external_proc_if_matches(RemoteCall * _Nullable proc, bool preserveTheme);

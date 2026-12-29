@@ -47,9 +47,9 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   and A14/clone connection rotation.
 - **3 App Bypass** that removes free-profile markers through `containermanagerd` using
   RemoteCall and its `com.apple.private.security.storage.AppBundles` entitlement.
-- **TweakLoader / Cyanide polish**: persistent Gravity drop/tilt, Gravity Lite live-icon
-  path on iOS 27, Cylinder persistent transform, IconShapes corner radius, IconBounce
-  retain fixes, and Snow support.
+- **Cyanide / customization polish**: live Gravity with shake/tilt, Home Screen Snow,
+  Anime Clock, Dynamic Island Glow, status bar colors/time formats, Icon Shapes,
+  SBCustomizer/Drag Coefficient/journal undo fixes.
 - **Diagnostics & build quality**: signed-profile rejection reasons surfaced in logs/UI,
   permanent HomePreview Swift 6.2 type-check fix, APFS parent-namecache resolution,
   in-place VFS overwrite growth within a UBC page span, and safer profile/CI build scripts.
@@ -132,9 +132,6 @@ runtime path.
   and more.
 - **3 App Bypass, Unblacklist, VarClean, Custom Overwrite, OTA Updates, Screen Time,
   Extra Tools.**
-- **[Tweak Loader](docs/TWEAK_LOADER.md)** — edit and preview recipes; Home Layout,
-  SBCustomizer, Gravity, Gravity Lite, Snow, IconBounce, Cylinder, IconShapes, and
-  SnowBoard Lite themes.
 - **Cylinder-Reborn / Fluidity ports** — bundled Lua effects and animation-speed tweaks.
 - **Device Report** — Settings → Device Report builds a shareable diagnostic report with
   device/build identity, profile state/rejection reason, PAC/x1/wide-VA flags, runtime and
@@ -196,10 +193,8 @@ lara/
     cyanide_*/ cylinder/ fluidity/   upstream tweak ports
   views/                        SwiftUI screens (app, tweaks, file manager, settings)
   PartyUI/                      reusable UI components
-  en.lproj / zh-Hans.lproj / zh-Hant.lproj   Localizable.strings
-TweakLoader/                    Tweak Loader app, preview, recipes and tests
-tweaks/                         Snow / IconBounce / Cylinder tweak bundles
-docs/                           EXPLOITATION, REMOTECALL, LIFECYCLE_FIX, TWEAK_LOADER, ...
+  en.lproj / ru.lproj / zh-Hans.lproj / zh-Hant.lproj   Localizable.strings
+docs/                           EXPLOITATION, REMOTECALL, LIFECYCLE_FIX, PROFILE_COVERAGE, ...
 scripts/, lara.xcodeproj        build files
 ```
 
@@ -214,7 +209,6 @@ scripts/, lara.xcodeproj        build files
 | [docs/REMOTECALL.md](docs/REMOTECALL.md) | RemoteCall/Terminus session internals, exception handling, target selection |
 | [docs/LIFECYCLE_FIX.md](docs/LIFECYCLE_FIX.md) | background/respring teardown, carrier suspend/resume, one-shot overlay |
 | [docs/LIBKRW_API.md](docs/LIBKRW_API.md) | libkrw API and carrier context |
-| [docs/TWEAK_LOADER.md](docs/TWEAK_LOADER.md) | Tweak Loader recipes, previews, and tests |
 | [docs/SYSTEM_TWEAKS.md](docs/SYSTEM_TWEAKS.md) | preference tweaks and catalog |
 | [docs/BUILD.md](docs/BUILD.md) | build/sign/install notes and CLI modes |
 
@@ -228,7 +222,7 @@ scripts/, lara.xcodeproj        build files
   of Better lara-f2**: connected and unified the base lara-f2 project, Terminus Beta-5
   runtime, iPhone18.x / iOS 27.0.1 MTE and wide-VA carrier fixes, 3 App Bypass via
   `containermanagerd`, RemoteCall/LRU/serialization and lifecycle fixes,
-  TweakLoader/Cyanide/Cylinder/Gravity/IconShapes fixes, profile diagnostics, device-support
+  Cyanide/Cylinder/Gravity/IconShapes fixes, profile diagnostics, device-support
   fixes and community fork patches, build maintenance, and release builds.
 
 ### Base project & upstream

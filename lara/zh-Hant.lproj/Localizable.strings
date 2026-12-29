@@ -772,7 +772,6 @@
 "Animation Tweaks" = "動畫調整";
 "System Tweaks" = "系統調整";
 "Flag Flipper" = "功能開關";
-"Tweak Loader" = "調整載入器";
 "VFS only (skips sandbox escape)" = "僅 VFS（略過沙盒逃逸）";
 "MTE hardware detected: socket-carrier-only mode; ANE DMA disabled." = "偵測到 MTE 硬體：僅使用通訊端載體模式；已停用 ANE DMA。";
 "MTE hardware: socket carrier required (ANE fallback refused) — see log" = "MTE 硬體：需要通訊端載體（已拒絕 ANE 回退）— 請查看日誌";
