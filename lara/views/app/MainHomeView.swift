@@ -42,12 +42,6 @@ struct MainHomeView: View {
             : L("Tap to start exploit and re-apply tweaks")
     }
 
-    private var startButtonTitle: String {
-        if systemInitialized { return L("Connect") }
-        if mgr.dsready { return L("Continue") }
-        return L("Start")
-    }
-
     private var systemStatusLine: String {
         if systemInitialized {
             if mgr.rcready { return L("System initialized") + " · " + L("RemoteCall ready") }
@@ -116,50 +110,44 @@ struct MainHomeView: View {
 
             Spacer(minLength: 12)
 
-            VStack(spacing: 14) {
-                Text("Better Lara")
-                    .font(.system(size: 60, weight: .black, design: .default))
-                    .tracking(-1.8)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.white, Color(red: 0.90, green: 0.84, blue: 1.0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .shadow(color: Color(red: 0.62, green: 0.32, blue: 1.0).opacity(breathe ? 0.55 : 0.20),
-                            radius: breathe ? 28 : 14)
-                    .scaleEffect(breathe ? 1.025 : 0.985)
-                    .padding(.horizontal, 8)
-
-                Text(idleSubtitle)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                startFlow()
-            }
-
             Button {
                 startFlow()
             } label: {
-                Label(startButtonTitle, systemImage: "play.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .padding(.horizontal, 30)
-                    .padding(.vertical, 6)
+                VStack(spacing: 14) {
+                    Text("Better Lara")
+                        .font(.system(size: 60, weight: .black, design: .default))
+                        .tracking(-1.8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [.white, Color(red: 0.88, green: 0.80, blue: 1.0)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .shadow(color: Color(red: 0.48, green: 0.20, blue: 0.80).opacity(breathe ? 0.65 : 0.22),
+                                radius: breathe ? 30 : 14)
+                        .scaleEffect(breathe ? 1.025 : 0.985)
+                        .padding(.horizontal, 8)
+
+                    Text(idleSubtitle)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.62))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 30)
+                .contentShape(Rectangle())
             }
-            .laraGlassProminentButton(tint: LaraTheme.accent)
-            .padding(.top, 18)
-            .padding(.horizontal, 90)
+            .buttonStyle(TitleTapButtonStyle())
+            .accessibilityLabel(Text("Better Lara"))
+            .accessibilityHint(Text(idleSubtitle))
 
             if systemInitialized || mgr.rcready {
                 statusPill
-                    .padding(.top, 14)
+                    .padding(.top, 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
 
@@ -201,7 +189,7 @@ struct MainHomeView: View {
     private var statusPill: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(systemInitialized ? Color.green : Color.orange)
+                .fill(systemInitialized ? LaraTheme.accent : Color.white.opacity(0.55))
                 .frame(width: 7, height: 7)
             Text(systemInitialized ? L("System initialized") : L("Exploit active"))
                 .font(.caption.weight(.semibold))
@@ -217,7 +205,7 @@ struct MainHomeView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .glassEffect(
-            .regular.tint((systemInitialized ? Color.green : Color.orange).opacity(0.18)),
+            .regular.tint(LaraTheme.accentPurple.opacity(0.28)),
             in: Capsule()
         )
     }
@@ -270,24 +258,30 @@ struct MainHomeView: View {
 
     private var statusLine: some View {
         HStack(spacing: 7) {
-            Circle()
-                .fill(systemInitialized ? Color.green : Color.orange)
-                .frame(width: 7, height: 7)
+            if flow.isRestoring || mgr.rcrunning {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(.white.opacity(0.8))
+            } else {
+                Circle()
+                    .fill(systemInitialized ? LaraTheme.accent : Color.white.opacity(0.55))
+                    .frame(width: 7, height: 7)
+            }
             Text(systemStatusLine)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.72))
+                .foregroundStyle(.white.opacity(0.80))
                 .lineLimit(1)
             if flow.isRestoring {
                 Text("· " + L("Restoring RemoteCall…"))
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.58))
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .glassEffect(.regular, in: Capsule())
+        .glassEffect(.regular.tint(LaraTheme.accentPurple.opacity(0.22)), in: Capsule())
     }
 
     @ViewBuilder
@@ -308,7 +302,7 @@ struct MainHomeView: View {
                 Button {
                     flow.deactivate(mgr: mgr)
                 } label: {
-                    Label(L("Deactivate"), systemImage: "power")
+                    Label(L("Deactivate RemoteCall"), systemImage: "power")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -390,7 +384,7 @@ struct MainHomeView: View {
                             .tint(.white.opacity(0.85))
                     case .done:
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color.green.opacity(0.95))
+                            .foregroundStyle(LaraTheme.accent)
                     case .failed:
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Color.orange)
@@ -427,13 +421,13 @@ struct MainHomeView: View {
                         Capsule()
                             .fill(
                                 LinearGradient(
-                                    colors: [LaraTheme.accent, LaraTheme.accentPurple],
+                                    colors: [LaraTheme.progressLight, LaraTheme.progressDark],
                                     startPoint: .leading,
                                     endPoint: .trailing
                                 )
                             )
                             .frame(width: max(4, geo.size.width * CGFloat(min(max(flow.progress, 0), 1))))
-                            .shadow(color: LaraTheme.accent.opacity(0.55), radius: 5)
+                            .shadow(color: LaraTheme.progressLight.opacity(0.45), radius: 5)
                     }
                 }
                 .frame(height: 4)
@@ -446,5 +440,15 @@ struct MainHomeView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .animation(.spring(response: 0.4, dampingFraction: 0.86), value: flow.statusText)
         .animation(.spring(response: 0.4, dampingFraction: 0.86), value: flow.resultSummary)
+    }
+}
+
+
+private struct TitleTapButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.965 : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(.spring(response: 0.3, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }

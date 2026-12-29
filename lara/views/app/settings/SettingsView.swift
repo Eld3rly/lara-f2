@@ -45,7 +45,6 @@ struct SettingsView: View {
     @ObservedObject private var profileStore = TweakProfileStore.shared
 
     @AppStorage("selectedMethod") private var selectedMethod: method = .hybrid
-    @AppStorage("skipSavedTweaksOnTap") private var skipReapply: Bool = false
     @AppStorage("keepAlive") private var keepAlive: Bool = false
     @AppStorage("stashKRW") private var stashKRW: Bool = false
     @AppStorage("keepSpringBoardRemoteCallAliveIOS16") private var keepSpringBoardRemoteCallAliveIOS16: Bool = false
@@ -53,7 +52,6 @@ struct SettingsView: View {
     @State private var showkcachetips: Bool = false
     @State private var stashingKRWNow: Bool = false
     @State private var refreshingProfile: Bool = false
-    @State private var showFiles: Bool = false
 
     @AppStorage("logsdisplaymode") private var selectedlogdisplaymode: logsdisplaymode = .toolbar
     @AppStorage("loggerNoBS") private var loggerNoBS: Bool = true
@@ -68,69 +66,29 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink {
-                    TweaksView(mgr: mgr)
-                } label: {
-                    SettingsHubRow(
-                        icon: "paintbrush.pointed.fill",
-                        tint: .purple,
-                        title: L("Tweaks & Customization"),
-                        subtitle: L("Effects, layout, apps, system and tools")
-                    )
-                }
+                AppInfoCell()
+                NavigationLink("Credits", destination: CreditsView())
+                NavigationLink("Device Report", destination: DeviceReportView())
+            } header: {
+                HeaderLabel(text: "About", icon: "info.circle")
+            }
+            .laraCardRow()
 
+            Section {
                 NavigationLink {
                     SavedTweaksDetailView(mgr: mgr)
                 } label: {
                     SettingsHubRow(
                         icon: "bookmark.circle.fill",
-                        tint: .green,
+                        tint: LaraTheme.accent,
                         title: L("Saved Tweaks"),
                         subtitle: profileStore.activeCount > 0
                             ? LF("%d active", profileStore.activeCount)
                             : L("No saved tweaks")
                     )
                 }
-
-                Button {
-                    showFiles = true
-                } label: {
-                    SettingsHubRow(
-                        icon: "folder.fill",
-                        tint: .blue,
-                        title: L("File Manager"),
-                        subtitle: L("Browse files with VFS / sandbox escape")
-                    )
-                }
-                .buttonStyle(.plain)
             } header: {
-                HeaderLabel(text: "Tools", icon: "square.grid.2x2.fill")
-            } footer: {
-                Text(L("Tweaks, Saved Tweaks and File Manager moved from the old bottom bar."))
-            }
-            .laraCardRow()
-
-            Section {
-                Toggle(isOn: $skipReapply) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L("Don't re-apply tweaks"))
-                        Text(L("On the main screen, only initialize exploit / system / RemoteCall and skip saved tweak injection."))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-                .tint(LaraTheme.accent)
-            } header: {
-                HeaderLabel(text: "Main Screen", icon: "star.fill")
-            }
-            .laraCardRow()
-
-            Section {
-                AppInfoCell()
-                NavigationLink("Credits", destination: CreditsView())
-                NavigationLink("Device Report", destination: DeviceReportView())
-            } header: {
-                HeaderLabel(text: "About", icon: "info.circle")
+                HeaderLabel(text: "Saved Tweaks", icon: "bookmark.circle.fill")
             }
             .laraCardRow()
 
@@ -289,9 +247,6 @@ struct SettingsView: View {
         .laraScreen()
         .navigationTitle(L("Settings"))
         .navigationBarTitleDisplayMode(.large)
-        .fullScreenCover(isPresented: $showFiles) {
-            FileManagerSheet()
-        }
     }
 }
 

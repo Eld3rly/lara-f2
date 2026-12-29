@@ -8,10 +8,13 @@
 
 import SwiftUI
 import UIKit
+import ObjectiveC.runtime
 
 enum LaraTheme {
-    static let accent = Color(red: 0.23, green: 0.62, blue: 1.0)
-    static let accentPurple = Color(red: 0.68, green: 0.36, blue: 1.0)
+    static let accent = Color(red: 0.62, green: 0.35, blue: 0.95)
+    static let accentPurple = Color(red: 0.45, green: 0.20, blue: 0.72)
+    static let progressLight = Color(red: 0.55, green: 0.27, blue: 0.86)
+    static let progressDark = Color(red: 0.38, green: 0.15, blue: 0.64)
     static let danger = Color(red: 0.93, green: 0.31, blue: 0.29)
     static let dangerDark = Color(red: 0.78, green: 0.20, blue: 0.21)
     static let rowBackground = Color.white.opacity(0.055)
@@ -40,16 +43,16 @@ struct LaraAnimatedBackground: View {
 
                     LinearGradient(
                         colors: [
-                            Color(red: 0.13, green: 0.03, blue: 0.24),
+                            Color(red: 0.11, green: 0.03, blue: 0.20),
                             Color.black,
-                            Color(red: 0.11, green: 0.02, blue: 0.20)
+                            Color(red: 0.10, green: 0.03, blue: 0.18)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
 
                     blob(
-                        color: Color(red: 0.52, green: 0.16, blue: 0.88),
+                        color: Color(red: 0.33, green: 0.10, blue: 0.54),
                         opacity: 0.85,
                         diameter: span * (1.02 + CGFloat(sin(t * 0.42)) * 0.05),
                         x: w * 0.06 + CGFloat(sin(t * 0.62)) * w * 0.30,
@@ -57,7 +60,7 @@ struct LaraAnimatedBackground: View {
                     )
 
                     blob(
-                        color: Color(red: 0.70, green: 0.16, blue: 0.68),
+                        color: Color(red: 0.37, green: 0.11, blue: 0.52),
                         opacity: 0.72,
                         diameter: span * (0.94 + CGFloat(cos(t * 0.37)) * 0.05),
                         x: w * 0.94 + CGFloat(cos(t * 0.57)) * w * 0.26,
@@ -65,7 +68,7 @@ struct LaraAnimatedBackground: View {
                     )
 
                     blob(
-                        color: Color(red: 0.34, green: 0.12, blue: 0.82),
+                        color: Color(red: 0.24, green: 0.07, blue: 0.45),
                         opacity: 0.68,
                         diameter: span * (0.88 + CGFloat(sin(t * 0.33 + 1.2)) * 0.06),
                         x: w * 0.36 + CGFloat(sin(t * 0.47 + 1.7)) * w * 0.30,
@@ -124,6 +127,38 @@ struct LaraBackgroundScreen<Content: View>: View {
         ZStack {
             LaraAnimatedBackground(isActive: isActive)
             content()
+        }
+    }
+}
+
+// MARK: - Transparent Navigation / Hosting Chrome
+
+/// SwiftUI's UINavigationController / UIHostingController views default to an
+/// opaque system background on iOS 26, which covered our shared animated
+/// aurora on every pushed screen. Clearing them once at launch lets the tab's
+/// `LaraBackgroundScreen` show through Settings, Tweaks and all pushed views.
+enum LaraChrome {
+    private static var installed = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let cls: AnyClass = UIViewController.self
+        guard let original = class_getInstanceMethod(cls, #selector(UIViewController.viewDidLoad)),
+              let replacement = class_getInstanceMethod(cls, #selector(UIViewController.lara_viewDidLoadClear))
+        else { return }
+        method_exchangeImplementations(original, replacement)
+    }
+}
+
+extension UIViewController {
+    @objc func lara_viewDidLoadClear() {
+        // Swizzled: this call invokes the original -viewDidLoad.
+        self.lara_viewDidLoadClear()
+        let className = String(describing: type(of: self))
+        if className.contains("HostingController") || self is UINavigationController || self is UITabBarController {
+            view.backgroundColor = .clear
+            view.isOpaque = false
         }
     }
 }

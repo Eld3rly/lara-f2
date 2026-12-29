@@ -46,6 +46,10 @@ struct lara: App {
             globallogger.capture()
         }
 
+        // Make SwiftUI's navigation/tab/hosting controllers transparent so the
+        // shared animated background shows through every screen and push.
+        LaraChrome.install()
+
         // Redesigned UI: transparent navigation bars and clear List/Collection
         // backgrounds so the shared animated aurora background shows through
         // every pushed screen, not only the main tabs.
@@ -65,17 +69,18 @@ struct lara: App {
     var body: some Scene {
         WindowGroup {
             TabView(selection: $selectedtab) {
-                Tab(L("Main"), systemImage: "star.fill", value: taboptions.applying) {
+                Tab(L("Main"), systemImage: "ant.fill", value: taboptions.applying) {
                     LaraBackgroundScreen(isActive: selectedtab == .applying) {
                         MainHomeView(mgr: mgr)
                     }
                 }
 
-                Tab(L("Tweaks"), systemImage: "ant.fill", value: taboptions.tweaks) {
+                Tab(L("Tweaks"), systemImage: "paintbrush.pointed.fill", value: taboptions.tweaks) {
                     LaraBackgroundScreen(isActive: selectedtab == .tweaks) {
                         NavigationStack {
                             TweaksView(mgr: mgr)
                         }
+                        .laraScreen()
                     }
                 }
 
@@ -113,7 +118,9 @@ struct lara: App {
                 get: { logsdisplaymode == .toolbar && mgr.showLogs },
                 set: { mgr.showLogs = $0 }
             )) {
-                LogsView(logger: globallogger)
+                LaraBackgroundScreen(isActive: true) {
+                    LogsView(logger: globallogger)
+                }
             }
             .sheet(isPresented: $iconthememgr.showFixupSheet) {
                 IconThemeFixupView()

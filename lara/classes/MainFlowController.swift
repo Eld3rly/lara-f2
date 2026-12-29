@@ -14,6 +14,27 @@ import Foundation
 import Combine
 import UIKit
 
+/// Persists whether RemoteCall should be active. The main screen only
+/// auto-restores RemoteCall on foreground if it was active when the app was
+/// left (or was initialized by the one-tap flow). Tapping "Deactivate
+/// RemoteCall" clears this flag, so a deactivated session stays deactivated
+/// across background/foreground cycles and app restarts.
+enum RemoteCallDesiredState {
+    private static let key = "rcDesiredActive"
+
+    static var isActive: Bool {
+        get {
+            if let value = UserDefaults.standard.object(forKey: key) as? Bool {
+                return value
+            }
+            return true
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: key)
+        }
+    }
+}
+
 final class MainFlowController: ObservableObject {
     enum Stage: Equatable {
         case idle
@@ -159,6 +180,7 @@ final class MainFlowController: ObservableObject {
         mode = .none
         stopTimer()
         isRestoring = false
+        RemoteCallDesiredState.isActive = false
         appendLog("Deactivating RemoteCall…")
         mgr.rcdestroy { [weak self] in
             DispatchQueue.main.async {
@@ -223,10 +245,21 @@ final class MainFlowController: ObservableObject {
         if stage == .running && !isRestoring { return }
         if isRestoring { return }
         if mgr.rcready {
+            RemoteCallDesiredState.isActive = true
             if stage == .idle {
                 stage = .done
                 progress = 1
                 statusText = L("All done!")
+            }
+            return
+        }
+        // Only bring RemoteCall back automatically if the user had it active
+        // when leaving. A manually deactivated session stays deactivated.
+        guard RemoteCallDesiredState.isActive else {
+            if stage == .done {
+                stage = .idle
+                progress = 0
+                statusText = ""
             }
             return
         }
@@ -451,6 +484,7 @@ final class MainFlowController: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self, token == self.flowToken else { return }
                     if (ok && mgr.rcready) || mgr.rcready {
+                        RemoteCallDesiredState.isActive = true
                         self.appendLog("RemoteCall ready")
                         self.beginApply(mgr: mgr, store: store, token: token)
                         return
@@ -471,6 +505,7 @@ final class MainFlowController: ObservableObject {
 
     private func beginApply(mgr: laramgr, store: TweakProfileStore, token: UUID) {
         guard token == flowToken else { return }
+        if mgr.rcready { RemoteCallDesiredState.isActive = true }
         if skipReapply {
             appendLog("Saved tweaks skipped")
             finishFlow(mgr: mgr, summary: nil, skippedTweaks: true)
@@ -502,6 +537,7 @@ final class MainFlowController: ObservableObject {
     }
 
     private func finishFlow(mgr: laramgr, summary: TweakBatchSummary?, skippedTweaks: Bool = false) {
+        if mgr.rcready { RemoteCallDesiredState.isActive = true }
         flowToken = UUID()
         stopTimer()
         isRestoring = false
@@ -653,6 +689,7 @@ final class MainFlowController: ObservableObject {
 
     private func finishRestore() {
         guard isRestoring else { return }
+        RemoteCallDesiredState.isActive = true
         restoreToken = UUID()
         flowToken = UUID()
         stopTimer()
