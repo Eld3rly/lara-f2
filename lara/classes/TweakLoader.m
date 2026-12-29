@@ -222,7 +222,10 @@ static bool configureAnimation(uint64_t animation, uint64_t path, uint64_t from,
         uint64_t timing = r_msg2_main(r_class("CAMediaTimingFunction"), "functionWithName:", ease, 0, 0, 0);
         r_release(ease);
         if (!timing) return false;
+        r_msg2(timing, "retain", 0, 0, 0, 0);
+        if (!r_last_call_ok()) return false;
         SET_CA(animation, TimingFunction, timing);
+        r_release(timing);
     }
     return true;
 }
@@ -276,31 +279,145 @@ bool lara_icon_bounce(bool enabled, double lift) {
     return ok;
 }
 
+static NSMutableDictionary<NSNumber *, NSValue *> *gCylinderOriginals = nil;
+static int gCylinderRemotePid = 0;
+
+static bool layerGetTransform(uint64_t layer, CATransform3D *out) {
+    memset(out, 0, sizeof(*out));
+    return r_msg2_main_struct_ret(layer, "transform", out, sizeof(*out),
+                                  NO_ARG, NO_ARG, NO_ARG, NO_ARG);
+}
+
+static bool layerSetTransform(uint64_t layer, const CATransform3D *transform) {
+    r_msg2_main_raw(layer, "setTransform:", transform, sizeof(*transform),
+                    NO_ARG, NO_ARG, NO_ARG);
+    return r_last_main_ok();
+}
+
+// Keep the transform alive across SpringBoard's icon layout passes: the
+// explicit model transform handles the current frame, while the fill-forwards
+// animation keeps the presentation transform after layout rewrites the layer.
+static bool layerSetPersistentTransform(uint64_t layer, uint64_t key,
+                                        const CATransform3D *transform) {
+    if (!layerSetTransform(layer, transform)) return false;
+    uint64_t animation = r_msg2_main(r_class("CABasicAnimation"), "new", 0, 0, 0, 0);
+    uint64_t path = r_cfstr("transform");
+    uint64_t value = r_msg2_main_raw(r_class("NSValue"), "valueWithCATransform3D:",
+                                      transform, sizeof(*transform),
+                                      NO_ARG, NO_ARG, NO_ARG);
+    // valueWithCATransform3D: returns an autoreleased NSValue in SpringBoard;
+    // it must be retained before the next main-thread hop drains its pool.
+    if (value) {
+        r_msg2(value, "retain", 0, 0, 0, 0);
+        if (!r_last_call_ok()) value = 0;
+    }
+    uint64_t fill = r_cfstr("forwards");
+    bool ok = animation && path && value && fill;
+    if (ok) {
+        SET_CA(animation, KeyPath, path);
+        SET_CA(animation, FromValue, value);
+        SET_CA(animation, ToValue, value);
+        SET_CA(animation, Duration, 1.0);
+        SET_CA(animation, RepeatCount, HUGE_VALF);
+        SET_CA(animation, RemovedOnCompletion, (BOOL)NO);
+        SET_CA(animation, FillMode, fill);
+    }
+    if (ok) {
+        r_msg2_main(layer, "addAnimation:forKey:", animation, key, 0, 0);
+        ok = r_last_main_ok();
+    }
+    r_release(fill);
+    r_release(value);
+    r_release(path);
+    r_release(animation);
+    return ok;
+}
+
 bool lara_cylinder(bool enabled, double rotation, bool reverse) {
     if (enabled && !(rotation >= 30 && rotation <= 180)) return false;
     uint64_t key = r_cfstr("laraCylinder");
-    uint64_t path = enabled ? r_cfstr("transform") : 0;
-    // CALayer copies the animation. Build one per column for this visit.
-    // A constant, additive animation leaves the model transform used by
-    // Home scale intact. Removing just our key flattens the column.
-    NSMutableDictionary<NSNumber *, NSNumber *> *columns = [NSMutableDictionary dictionary];
-    bool ok = key && (!enabled || path) &&
-        visitIcons(false, enabled, ^bool(uint64_t layer, unsigned index, double x) {
-            if (!enabled) return changeAnimation(layer, key, 0);
-            uint64_t animation = columns[@(x)].unsignedLongLongValue;
-            if (!animation) {
-                animation = r_msg2_main(r_class("CABasicAnimation"), "new", 0, 0, 0, 0);
-                if (!animation) return false;
-                columns[@(x)] = @(animation);
-                CATransform3D matrix = LaraCylinderEffect(rotation, reverse, x);
-                uint64_t value = r_msg2_main_raw(r_class("NSValue"), "valueWithCATransform3D:",
-                                                  &matrix, sizeof(matrix), NO_ARG, NO_ARG, NO_ARG);
-                if (!value || !configureAnimation(animation, path, value, value, 1, 0, false)) return false;
-            }
-            return changeAnimation(layer, key, animation);
-        });
-    for (NSNumber *animation in columns.allValues) r_release(animation.unsignedLongLongValue);
-    r_release(path);
+    if (!key) return false;
+    if (!gCylinderOriginals) gCylinderOriginals = [NSMutableDictionary dictionary];
+    int pid = remote_call_current_pid();
+    if (pid > 0 && pid != gCylinderRemotePid) {
+        [gCylinderOriginals removeAllObjects];
+        gCylinderRemotePid = pid;
+    }
+
+    __block bool applied = false;
+    bool ok = visitIcons(false, enabled, ^bool(uint64_t layer, unsigned index, double x) {
+        NSNumber *layerNumber = @(layer);
+        // Drop any animation left by the old additive-animation implementation.
+        r_msg2_main(layer, "removeAnimationForKey:", key, 0, 0, 0);
+        NSValue *saved = gCylinderOriginals[layerNumber];
+        if (!enabled) {
+            if (!saved) return true;
+            CATransform3D original = saved.CATransform3DValue;
+            if (!layerSetTransform(layer, &original)) return false;
+            [gCylinderOriginals removeObjectForKey:layerNumber];
+            return true;
+        }
+        CATransform3D original;
+        if (saved) {
+            original = saved.CATransform3DValue;
+        } else {
+            if (!layerGetTransform(layer, &original)) return false;
+            gCylinderOriginals[layerNumber] = [NSValue valueWithCATransform3D:original];
+        }
+        CATransform3D effect = LaraCylinderEffect(rotation, reverse, x);
+        CATransform3D composed = CATransform3DConcat(original, effect);
+        if (!layerSetPersistentTransform(layer, key, &composed)) return false;
+        applied = true;
+        return true;
+    });
+    if (!enabled) [gCylinderOriginals removeAllObjects];
     r_release(key);
-    return ok;
+    return ok && (!enabled || applied);
+}
+
+static NSMutableDictionary<NSNumber *, NSValue *> *gGravityOriginals = nil;
+static int gGravityRemotePid = 0;
+
+bool lara_gravity(bool enabled, double distance, double tilt) {
+    if (enabled && (!(distance >= 0 && distance <= 40) || !(tilt >= -30 && tilt <= 30))) return false;
+    uint64_t key = r_cfstr("laraGravity");
+    if (!key) return false;
+    if (!gGravityOriginals) gGravityOriginals = [NSMutableDictionary dictionary];
+    int pid = remote_call_current_pid();
+    if (pid > 0 && pid != gGravityRemotePid) {
+        [gGravityOriginals removeAllObjects];
+        gGravityRemotePid = pid;
+    }
+    __block bool applied = false;
+    bool ok = visitIcons(false, enabled, ^bool(uint64_t layer, unsigned index, double x) {
+        NSNumber *layerNumber = @(layer);
+        r_msg2_main(layer, "removeAnimationForKey:", key, 0, 0, 0);
+        NSValue *saved = gGravityOriginals[layerNumber];
+        if (!enabled) {
+            if (!saved) return true;
+            CATransform3D original = saved.CATransform3DValue;
+            if (!layerSetTransform(layer, &original)) return false;
+            [gGravityOriginals removeObjectForKey:layerNumber];
+            return true;
+        }
+        CATransform3D original;
+        if (saved) {
+            original = saved.CATransform3DValue;
+        } else {
+            if (!layerGetTransform(layer, &original)) return false;
+            gGravityOriginals[layerNumber] = [NSValue valueWithCATransform3D:original];
+        }
+        double drop = distance * (0.3 + 0.7 * fabs(sin((double)index * 2.0))) - distance * 0.48;
+        double degrees = tilt * ((index % 2 == 0) ? 1.0 : -1.0);
+        CATransform3D effect = CATransform3DConcat(
+            CATransform3DMakeTranslation(0, drop, 0),
+            CATransform3DMakeRotation(degrees * M_PI / 180.0, 0, 0, 1));
+        CATransform3D composed = CATransform3DConcat(original, effect);
+        if (!layerSetPersistentTransform(layer, key, &composed)) return false;
+        applied = true;
+        return true;
+    });
+    if (!enabled) [gGravityOriginals removeAllObjects];
+    r_release(key);
+    return ok && (!enabled || applied);
 }

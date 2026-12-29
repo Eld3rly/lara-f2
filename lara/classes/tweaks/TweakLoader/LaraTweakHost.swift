@@ -71,6 +71,7 @@ final class LaraTweakHost: TweakHost {
         var snow: LaraEffect.Snow?
         var lift: Double?
         var cylinder: LaraEffect.Cylinder?
+        var radius: Double?
 
         init() {}
 
@@ -84,6 +85,9 @@ final class LaraTweakHost: TweakHost {
             if settings[.bounce] == "true" { lift = snapshot.number(.lift, default: 17) }
             if let rotation = settings[.rotation].flatMap(Double.init) {
                 cylinder = .init(rotation: rotation, reverse: settings[.reverse] == "true")
+            }
+            if let radius = settings[.radius].flatMap(Double.init) {
+                self.radius = radius
             }
         }
     }
@@ -111,6 +115,7 @@ final class LaraTweakHost: TweakHost {
     }
     private weak var pending: Rollback?
     private static let gravityKey = "TweakLoader.gravityOverride"
+    private static let iconRadiusKey = "ch_layout_icon_radius"
     private static let pluginsKey = "TweakLoader.plugins"
     private static let recoveryKey = "TweakLoader.pendingPluginCleanup"
     private var pendingCleanup: Set<Setting> = [] {
@@ -158,6 +163,11 @@ final class LaraTweakHost: TweakHost {
         defaults.set(value == Plugins() ? nil : try? PropertyListEncoder().encode(value), forKey: Self.pluginsKey)
     }
 
+    private func setLayoutIconRadius(_ radius: Double?) {
+        if let radius { defaults.set(radius, forKey: Self.iconRadiusKey) }
+        else { defaults.removeObject(forKey: Self.iconRadiusKey) }
+    }
+
     private func saveGravity(_ value: LaraEffect.Gravity?) {
         gravity = value
         defaults.set(value.map { ["magnitude": $0.magnitude, "angle": $0.angle] }, forKey: Self.gravityKey)
@@ -197,6 +207,8 @@ final class LaraTweakHost: TweakHost {
         }
         let target = runner.target
         let newSession = force || !confirmed
+        let nextPlugins = Plugins(snapshot)
+        let radiusChanged = plugins.radius != nextPlugins.radius
         let before = Dictionary(uniqueKeysWithValues: Preference.allCases.map { ($0, read($0)) })
         var after = before
         var nextStatus = status
@@ -235,7 +247,15 @@ final class LaraTweakHost: TweakHost {
              supported: columns.map { (3...7).contains($0) } ?? true)
         let scale = settings[.scale].flatMap(Double.init)
         plan(.scale, scale.map { NSNumber(value: ($0 * 100).rounded()) },
-             supported: scale.map { (0.5...1.5).contains($0) } ?? true, relayout: !steps.isEmpty)
+             supported: scale.map { (0.5...1.5).contains($0) } ?? true,
+             relayout: radiusChanged || !steps.isEmpty)
+        if radiusChanged && !steps.contains(where: { step in
+            if case .scale = step.apply { return true }
+            return false
+        }) {
+            let current = (before[.scale]?.current?.doubleValue ?? 100) / 100
+            steps.append(Step(key: nil, apply: .scale(current), undo: .scale(current)))
+        }
         plan(.hideLabels, settings[.hideLabels].flatMap(Bool.init).map(NSNumber.init(value:)),
              relayout: !steps.isEmpty && settings[.hideLabels] == "true")
 
@@ -260,7 +280,6 @@ final class LaraTweakHost: TweakHost {
             steps.append(Step(key: nil, apply: .gravity(nextGravity), undo: .gravity(gravity)))
         }
 
-        let nextPlugins = Plugins(snapshot)
         // Relayout or a theme refresh can replace live icon views. Reinstall
         // their keyed animations last, after the same dependencies on undo.
         let refreshIcons = newSession || steps.contains { $0.key != nil }
@@ -275,6 +294,7 @@ final class LaraTweakHost: TweakHost {
         }
 
         guard steps.isEmpty || target != nil else { throw Self.offline }
+        if !steps.isEmpty { setLayoutIconRadius(nextPlugins.radius) }
         let selection = selectedTheme
         var expected = before
         let restore: @MainActor ([Step]) async throws -> Void = {
@@ -285,6 +305,7 @@ final class LaraTweakHost: TweakHost {
             for key in Preference.allCases where before[key] != after[key] {
                 if read(key) == after[key], let old = before[key] { write(old, to: key) }
             }
+            self.setLayoutIconRadius(plugins.radius)
             var cleanup = pendingCleanup
             // If a layout call failed before the icon steps, restoring the
             // layout can still replace the previous animated views.

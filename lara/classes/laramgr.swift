@@ -185,12 +185,17 @@ final class laramgr: ObservableObject {
         guard profileOK else {
             let machine = String(cString: lara_profile_current_machine())
             let build = String(cString: lara_profile_current_build())
+            // Carry the verifier's reason through to the UI/log: "no profile"
+            // alone cannot distinguish a missing cache, a rejected signature,
+            // an incomplete profile, and a machine/build mismatch.
+            let reason = String(cString: lara_profile_last_error())
+            let detail = reason.isEmpty ? "no signed profile available" : reason
             dsattempted = true
             dsfailed = true
-            dsstatus = LF("Unsupported device or iOS build (%@ / %@): no signed profile available.", machine, build)
-            print("[run] blocked: no signed profile for \(machine)/\(build)")
+            dsstatus = LF("Unsupported device or iOS build (%@ / %@): %@.", machine, build, detail)
+            print("[run] blocked: no signed profile for \(machine)/\(build) reason=\(detail)")
             fflush(stdout)
-            logmsg("(offs) no signed profile for \(machine)/\(build); exploit disabled gracefully. Supported: iOS 27.0–27.2.1.")
+            logmsg("(offs) no signed profile for \(machine)/\(build) reason=\(detail); exploit disabled gracefully. Supported: iOS 27.0–27.2.1.")
             completion?(false)
             return
         }
@@ -641,7 +646,7 @@ final class laramgr: ObservableObject {
         }
     }
 
-    private func resumeAfterBackground() {
+    private func resumeAfterBackground(attempt: Int = 0) {
         guard sceneIsActive, dsready, !backgroundSuspendInFlight, !lifecycleTeardownInFlight else { return }
         let generation = lifecycleGeneration
         let resumeStart = CFAbsoluteTimeGetCurrent()
@@ -650,19 +655,34 @@ final class laramgr: ObservableObject {
                   self.dsready, !self.lifecycleTeardownInFlight, !self.backgroundSuspendInFlight else { return }
             self.objectWillChange.send()
             let resumeMs = (CFAbsoluteTimeGetCurrent() - resumeStart) * 1000.0
-            print(String(format: "[lifecycle] resumeAfterBackground carrier=%d hadRc=%d resume_ms=%.1f", result, self.wasRcReadyBeforeLifecycle ? 1 : 0, resumeMs))
+            print(String(format: "[lifecycle] resumeAfterBackground carrier=%d hadRc=%d resume_ms=%.1f attempt=%d", result, self.wasRcReadyBeforeLifecycle ? 1 : 0, resumeMs, attempt + 1))
             fflush(stdout)
             guard result == 0 else {
+                // On MTE hardware the socket carrier may legitimately be unable
+                // to resume; retrying forever only floods the log/ANE and can
+                // trip the watchdog (#213). Stop immediately on MTE and bound
+                // retries on classic targets as well.
+                if ds_hw_mte_enabled() != 0 {
+                    self.rcLastError = "Background resume failed (\(result)); MTE hardware — not retrying."
+                    self.logmsg("lifecycle foreground: MTE resume failed (\(result)); not retrying")
+                    return
+                }
+                guard attempt < 2 else {
+                    self.rcLastError = "Background resume failed (\(result)) after \(attempt + 1) attempts."
+                    self.logmsg("lifecycle foreground: resume failed (\(result)) after \(attempt + 1) attempts; giving up")
+                    return
+                }
                 // Keep wasRcReadyBeforeLifecycle so the next foreground event /
                 // retry still rebuilds RemoteCall instead of dropping it until
                 // respring/reboot.
-                self.rcLastError = "Background resume failed (\(result)); retrying."
-                self.logmsg("lifecycle foreground: resume failed (\(result)); scheduling retry")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                let retryAttempt = attempt + 1
+                self.rcLastError = "Background resume failed (\(result)); retrying (\(retryAttempt)/2)."
+                self.logmsg("lifecycle foreground: resume failed (\(result)); scheduling retry \(retryAttempt)/2")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * Double(retryAttempt)) { [weak self] in
                     guard let self, self.sceneIsActive, self.dsready,
                           !self.backgroundSuspendInFlight, !self.lifecycleTeardownInFlight else { return }
                     self.sceneResume.grantResume()
-                    self.resumeAfterBackground()
+                    self.resumeAfterBackground(attempt: retryAttempt)
                 }
                 return
             }
@@ -1448,6 +1468,99 @@ final class laramgr: ObservableObject {
         rcLastError = L("stash KRW disabled in data-only libkrw port (RemoteCall unsupported)")
         logmsg("(libkrw) stash KRW disabled (RemoteCall unsupported)")
         completion?(false)
+    }
+
+    // Remove an xattr from another app's bundle. iOS 27 hides app bundles
+    // from the app sandbox even with the read-write extension; try the active
+    // SpringBoard RemoteCall first, then root daemons that hold the
+    // storage.AppBundles entitlement (containermanagerd and friends).
+    func sbxRemovexattrViaHost(_ paths: [String], key: String,
+                               completion: @escaping ([String: Int]?) -> Void) {
+        guard dsready, !rcrunning, !lifecycleTeardownInFlight else {
+            completion(nil)
+            return
+        }
+        rcrunning = true
+        let generation = lifecycleGeneration
+
+        var results: [String: Int] = [:]
+        var remaining = paths
+
+        if let proc = sbProc, !proc.isBroken {
+            logmsg("(sbx) trying removexattr via SpringBoard RemoteCall...")
+            for path in remaining {
+                let rc = path.withCString { p in
+                    key.withCString { k in sbx_remote_removexattr(proc, p, k) }
+                }
+                if rc == 0 || rc == Int(ENOATTR) {
+                    results[path] = Int(rc)
+                }
+            }
+            remaining = remaining.filter { results[$0] == nil }
+            if remaining.isEmpty {
+                rcrunning = false
+                completion(results)
+                return
+            }
+            logmsg("(sbx) SpringBoard denied removexattr for \(remaining.count) app(s)")
+        }
+
+        let candidates = ["containermanagerd", "containermanagerd_system", "com.apple.MobileInstallationHel", "installd"]
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            rc_set_term_first_guard_timeout_ms(4000)
+            sbx_start_containermanager_poker()
+            for name in candidates {
+                if remaining.isEmpty { break }
+                for attempt in 1...4 {
+                    if remaining.isEmpty { break }
+                    DispatchQueue.main.async {
+                        self?.logmsg("(sbx) initializing RemoteCall on \(name) (attempt \(attempt))...")
+                    }
+                    let proc = RemoteCall(process: name, useMigFilterBypass: false)
+                    guard let proc else {
+                        let error = RemoteCall.lastInitError() ?? "unknown"
+                        DispatchQueue.main.async {
+                            self?.logmsg("(sbx) RemoteCall on \(name) failed: \(error)")
+                        }
+                        continue
+                    }
+                    var stillPending: [String] = []
+                    var firstErr: Int32 = 0
+                    for path in remaining {
+                        let rc = path.withCString { p in
+                            key.withCString { k in sbx_remote_removexattr(proc, p, k) }
+                        }
+                        if rc == 0 || rc == Int(ENOATTR) {
+                            results[path] = Int(rc)
+                        } else {
+                            stillPending.append(path)
+                            if firstErr == 0 { firstErr = rc }
+                        }
+                    }
+                    proc.destroy()
+                    remaining = stillPending
+                    if remaining.isEmpty { break }
+                    let pendingCount = remaining.count
+                    DispatchQueue.main.async {
+                        self?.logmsg("(sbx) \(name) removexattr failed (errno \(Int(firstErr))) for \(pendingCount) app(s)")
+                    }
+                    break
+                }
+            }
+            sbx_stop_containermanager_poker()
+            rc_set_term_first_guard_timeout_ms(10000)
+
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.rcrunning = false
+                if self.lifecycleGeneration != generation || self.lifecycleTeardownInFlight || self.appInBackground {
+                    self.logmsg("(sbx) host RemoteCall finished after lifecycle change; results discarded")
+                    completion(nil)
+                    return
+                }
+                completion(results.isEmpty ? nil : results)
+            }
+        }
     }
 
     //  params:

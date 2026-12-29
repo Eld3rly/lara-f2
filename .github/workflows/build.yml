@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
 
     steps:
       - name: checkout
@@ -28,7 +28,22 @@ jobs:
         run: xcodebuild -version
 
       - name: install ldid
-        run: brew install ldid
+        run: |
+          set -euo pipefail
+          if command -v ldid >/dev/null 2>&1; then
+            echo "using preinstalled ldid: $(command -v ldid)"
+            exit 0
+          fi
+          case "$(uname -m)" in
+            arm64) asset=ldid_macosx_arm64 ;;
+            x86_64) asset=ldid_macosx_x86_64 ;;
+            *) echo "unsupported architecture: $(uname -m)"; exit 1 ;;
+          esac
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o "$HOME/.local/bin/ldid" \
+            "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/$asset"
+          chmod +x "$HOME/.local/bin/ldid"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: build
         run: |
