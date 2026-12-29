@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 import Darwin
 
 enum taboptions {
-    case applying, logs, settings
+    case applying, tweaks, files, logs, settings
 }
 
 var weonadebugbuild_pjbweouttahereexclamationmark: Bool = false
@@ -64,32 +64,42 @@ struct lara: App {
     
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                LaraAnimatedBackground()
-
-                ZStack {
-                    // Keep the main screen alive across tab switches so an
-                    // in-flight pipeline or RemoteCall restore keeps its state.
-                    MainHomeView(mgr: mgr)
-                        .opacity(selectedtab == .applying ? 1 : 0)
-                        .allowsHitTesting(selectedtab == .applying)
-                        .accessibilityHidden(selectedtab != .applying)
-
-                    if selectedtab == .logs {
-                        LogsView(logger: globallogger)
-                            .transition(.opacity)
-                    }
-                    if selectedtab == .settings {
-                        SettingsTabView()
-                            .transition(.opacity)
+            TabView(selection: $selectedtab) {
+                Tab(L("Main"), systemImage: "star.fill", value: taboptions.applying) {
+                    LaraBackgroundScreen(isActive: selectedtab == .applying) {
+                        MainHomeView(mgr: mgr)
                     }
                 }
-                .animation(.easeInOut(duration: 0.18), value: selectedtab)
+
+                Tab(L("Tweaks"), systemImage: "ant.fill", value: taboptions.tweaks) {
+                    LaraBackgroundScreen(isActive: selectedtab == .tweaks) {
+                        NavigationStack {
+                            TweaksView(mgr: mgr)
+                        }
+                    }
+                }
+
+                if showfmintabs {
+                    Tab(L("Files"), systemImage: "folder.fill", value: taboptions.files) {
+                        LaraBackgroundScreen(isActive: selectedtab == .files) {
+                            SantanderView(startPath: "/")
+                        }
+                    }
+                }
+
+                Tab(L("Logs"), systemImage: "terminal.fill", value: taboptions.logs) {
+                    LaraBackgroundScreen(isActive: selectedtab == .logs) {
+                        LogsView(logger: globallogger)
+                    }
+                }
+
+                Tab(L("Settings"), systemImage: "gearshape.fill", value: taboptions.settings) {
+                    LaraBackgroundScreen(isActive: selectedtab == .settings) {
+                        SettingsTabView()
+                    }
+                }
             }
             .environmentObject(mgr)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                LaraTabBar(selection: $selectedtab)
-            }
             .preferredColorScheme(.dark)
             .tint(LaraTheme.accent)
             .overlay {

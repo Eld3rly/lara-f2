@@ -58,6 +58,7 @@ struct SettingsView: View {
     @AppStorage("logsdisplaymode") private var selectedlogdisplaymode: logsdisplaymode = .toolbar
     @AppStorage("loggerNoBS") private var loggerNoBS: Bool = true
 
+    @AppStorage("showFMInTabs") private var showFMInTabs: Bool = true
     @AppStorage("selectedFMAppsDisplayMode") private var selectedFMAppsDisplayMode: fmAppsDisplayMode = .appName
     @AppStorage("fmRecursiveSearch") private var fmRecursiveSearch: Bool = false
 
@@ -222,6 +223,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
                 Toggle("Recursive Search in File Manager", isOn: $fmRecursiveSearch)
+                Toggle("Show File Manager in Tabs", isOn: $showFMInTabs)
             } header: {
                 HeaderLabel(text: "File Manager", icon: "folder")
             } footer: {

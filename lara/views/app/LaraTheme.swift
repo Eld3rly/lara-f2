@@ -2,8 +2,8 @@
 //  LaraTheme.swift
 //  Better lara-f2
 //
-//  Shared visual language for the redesigned main screen:
-//  animated purple aurora background, glass cards, floating tab bar.
+//  Shared visual language for the redesigned UI:
+//  lively animated purple aurora background, native Liquid Glass surfaces.
 //
 
 import SwiftUI
@@ -15,18 +15,20 @@ enum LaraTheme {
     static let danger = Color(red: 0.93, green: 0.31, blue: 0.29)
     static let dangerDark = Color(red: 0.78, green: 0.20, blue: 0.21)
     static let rowBackground = Color.white.opacity(0.055)
-    static let cardBackground = Color.white.opacity(0.055)
+    static let cardBackground = Color.white.opacity(0.04)
     static let cardStroke = Color.white.opacity(0.085)
 }
 
 // MARK: - Animated Background
 
-/// Three slowly drifting aurora blobs on a deep purple/black canvas.
-/// `TimelineView` drives the motion without any state updates or heavy
-/// CoreAnimation layers; radial gradients keep it cheap on device GPUs.
+/// Three clearly drifting aurora blobs on a deep purple/black canvas.
+/// `TimelineView` drives position and scale; inactive tabs pause their
+/// timeline so only the visible screen animates.
 struct LaraAnimatedBackground: View {
+    var isActive: Bool = true
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isActive)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             GeometryReader { geo in
                 let w = max(geo.size.width, 1)
@@ -38,43 +40,43 @@ struct LaraAnimatedBackground: View {
 
                     LinearGradient(
                         colors: [
-                            Color(red: 0.11, green: 0.03, blue: 0.20),
+                            Color(red: 0.13, green: 0.03, blue: 0.24),
                             Color.black,
-                            Color(red: 0.09, green: 0.02, blue: 0.17)
+                            Color(red: 0.11, green: 0.02, blue: 0.20)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
 
                     blob(
-                        color: Color(red: 0.48, green: 0.14, blue: 0.82),
-                        opacity: 0.78,
-                        diameter: span * 1.05,
-                        x: w * 0.10 + CGFloat(sin(t * 0.21)) * w * 0.20,
-                        y: h * 0.10 + CGFloat(cos(t * 0.17)) * h * 0.10
+                        color: Color(red: 0.52, green: 0.16, blue: 0.88),
+                        opacity: 0.85,
+                        diameter: span * (1.02 + CGFloat(sin(t * 0.42)) * 0.05),
+                        x: w * 0.06 + CGFloat(sin(t * 0.62)) * w * 0.30,
+                        y: h * 0.10 + CGFloat(cos(t * 0.51)) * h * 0.16
                     )
 
                     blob(
-                        color: Color(red: 0.64, green: 0.16, blue: 0.64),
-                        opacity: 0.62,
-                        diameter: span * 0.95,
-                        x: w * 0.92 + CGFloat(cos(t * 0.16)) * w * 0.18,
-                        y: h * 0.72 + CGFloat(sin(t * 0.23)) * h * 0.12
+                        color: Color(red: 0.70, green: 0.16, blue: 0.68),
+                        opacity: 0.72,
+                        diameter: span * (0.94 + CGFloat(cos(t * 0.37)) * 0.05),
+                        x: w * 0.94 + CGFloat(cos(t * 0.57)) * w * 0.26,
+                        y: h * 0.70 + CGFloat(sin(t * 0.66)) * h * 0.18
                     )
 
                     blob(
-                        color: Color(red: 0.31, green: 0.10, blue: 0.72),
-                        opacity: 0.58,
-                        diameter: span * 0.88,
-                        x: w * 0.38 + CGFloat(sin(t * 0.13 + 1.7)) * w * 0.22,
-                        y: h * 0.48 + CGFloat(cos(t * 0.19 + 0.9)) * h * 0.16
+                        color: Color(red: 0.34, green: 0.12, blue: 0.82),
+                        opacity: 0.68,
+                        diameter: span * (0.88 + CGFloat(sin(t * 0.33 + 1.2)) * 0.06),
+                        x: w * 0.36 + CGFloat(sin(t * 0.47 + 1.7)) * w * 0.30,
+                        y: h * 0.46 + CGFloat(cos(t * 0.59 + 0.9)) * h * 0.22
                     )
 
                     LinearGradient(
                         colors: [
-                            Color.black.opacity(0.35),
+                            Color.black.opacity(0.30),
                             Color.clear,
-                            Color.black.opacity(0.45)
+                            Color.black.opacity(0.42)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -92,8 +94,8 @@ struct LaraAnimatedBackground: View {
                 RadialGradient(
                     gradient: Gradient(stops: [
                         .init(color: color.opacity(opacity), location: 0.0),
-                        .init(color: color.opacity(opacity * 0.62), location: 0.38),
-                        .init(color: color.opacity(opacity * 0.18), location: 0.70),
+                        .init(color: color.opacity(opacity * 0.66), location: 0.36),
+                        .init(color: color.opacity(opacity * 0.20), location: 0.68),
                         .init(color: color.opacity(0.0), location: 1.0)
                     ]),
                     center: .center,
@@ -103,6 +105,26 @@ struct LaraAnimatedBackground: View {
             )
             .frame(width: diameter, height: diameter)
             .position(x: x, y: y)
+    }
+}
+
+/// Puts the animated aurora behind a tab's content. The background lives
+/// inside each tab so it stays visible behind native TabView and pushed
+/// NavigationStack screens, while inactive tabs pause their timeline.
+struct LaraBackgroundScreen<Content: View>: View {
+    let isActive: Bool
+    @ViewBuilder let content: () -> Content
+
+    init(isActive: Bool, @ViewBuilder content: @escaping () -> Content) {
+        self.isActive = isActive
+        self.content = content
+    }
+
+    var body: some View {
+        ZStack {
+            LaraAnimatedBackground(isActive: isActive)
+            content()
+        }
     }
 }
 
@@ -133,103 +155,22 @@ extension View {
     }
 }
 
-// MARK: - Floating Tab Bar
+// MARK: - Native Liquid Glass Helpers
 
-struct LaraTabBar: View {
-    @Binding var selection: taboptions
-
-    var body: some View {
-        HStack(spacing: 0) {
-            tab(.applying, icon: "star.fill", title: L("Main"))
-            tab(.logs, icon: "terminal.fill", title: L("Logs"))
-            tab(.settings, icon: "gearshape.fill", title: L("Settings"))
-        }
-        .padding(6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 34, style: .continuous)
-                .fill(Color.white.opacity(0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 34, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 1)
-        )
-        .padding(.horizontal, 46)
-        .padding(.top, 4)
-        .padding(.bottom, 2)
+extension View {
+    /// Native Liquid Glass capsule button (iOS 26+), full width.
+    func laraGlassProminentButton(tint: Color = LaraTheme.danger) -> some View {
+        self
+            .buttonStyle(.glassProminent)
+            .tint(tint)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
     }
 
-    private func tab(_ tag: taboptions, icon: String, title: String) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selection = tag
-            }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 10, weight: .medium))
-            }
-            .foregroundStyle(selection == tag ? LaraTheme.accent : Color.white.opacity(0.85))
-            .frame(maxWidth: .infinity)
-            .frame(height: 58)
-            .background(
-                RoundedRectangle(cornerRadius: 27, style: .continuous)
-                    .fill(selection == tag ? Color.white.opacity(0.10) : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(selection == tag ? .isSelected : [])
-    }
-}
-
-// MARK: - Common Glass Button Styles
-
-struct LaraPrimaryCapsule: View {
-    let title: String
-    let systemImage: String?
-    let gradient: [Color]
-
-    init(_ title: String, systemImage: String? = nil, gradient: [Color] = [LaraTheme.danger, LaraTheme.dangerDark]) {
-        self.title = title
-        self.systemImage = systemImage
-        self.gradient = gradient
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: 16, weight: .semibold))
-            }
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-        }
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity)
-        .frame(height: 54)
-        .background(
-            LinearGradient(colors: gradient, startPoint: .top, endPoint: .bottom),
-            in: Capsule()
-        )
-        .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
-    }
-}
-
-struct LaraSecondaryCapsule: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.9))
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(Color.white.opacity(0.10), in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.10), lineWidth: 1))
+    func laraGlassButton() -> some View {
+        self
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
     }
 }
