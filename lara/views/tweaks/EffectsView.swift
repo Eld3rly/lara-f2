@@ -112,6 +112,7 @@ struct EffectsView: View {
                 }
                 .padding(.vertical, 4)
             }
+            .laraCardRow()
 
             if !mgr.rcready {
                 Section {
@@ -135,6 +136,7 @@ struct EffectsView: View {
                         }
                     }
                 }
+                .laraCardRow()
             }
 
             homeSnowSection
@@ -156,9 +158,10 @@ struct EffectsView: View {
             } footer: {
                 Text(L("Circle, Heart and Triple Drop masks applied to live Home Screen icons."))
             }
+            .laraCardRow()
         }
+        .laraScreen()
         .navigationTitle(L("Effects"))
-        .disabled(!mgr.rcready || running)
     }
 
     private var homeSnowSection: some View {
@@ -177,6 +180,7 @@ struct EffectsView: View {
         } footer: {
             Text(L("Snow does not block touches. Apply, then return Home."))
         }
+        .laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -200,6 +204,7 @@ struct EffectsView: View {
         } footer: {
             Text(L("Animated lock-screen characters with optional seconds and adjustable size, position, and tint."))
         }
+        .laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -222,6 +227,7 @@ struct EffectsView: View {
         } footer: {
             Text(L("Arm Shake Toggle: first shake drops icons, next shake smoothly restores them. Restore Icons stops physics and motion monitoring."))
         }
+        .laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -243,6 +249,7 @@ struct EffectsView: View {
         } footer: {
             Text(L("Colors apply to the SpringBoard status bar on the Home Screen."))
         }
+        .laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -262,6 +269,7 @@ struct EffectsView: View {
         } footer: {
             Text(L("Choose the glow color, softness, and intensity."))
         }
+        .laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 
@@ -289,6 +297,7 @@ struct EffectsView: View {
         } footer: {
             Text(L("Formats with seconds refresh every second in SpringBoard."))
         }
+        .laraCardRow()
         .disabled(!mgr.rcready || running)
     }
 

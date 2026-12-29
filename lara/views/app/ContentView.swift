@@ -48,7 +48,8 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showSettings) {
-                SettingsView()
+                NavigationStack { SettingsView() }
+                    .environmentObject(mgr)
             }
         }
         .onAppear {

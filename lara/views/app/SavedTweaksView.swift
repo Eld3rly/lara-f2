@@ -419,6 +419,7 @@ struct SavedTweaksDetailView: View {
                 }
             }
         }
+        .laraScreen()
         .navigationTitle(L("Saved Tweaks"))
         .onAppear {
             exportURL = store.exportProfileFile()
@@ -645,6 +646,7 @@ struct BackupManagerView: View {
                 }
             }
         }
+        .laraScreen()
         .navigationTitle(L("System Backups"))
         .onAppear { reload() }
         .alert(L("Restore original backup?"), isPresented: Binding(get: { confirmKind != nil }, set: { if !$0 { confirmKind = nil } })) {

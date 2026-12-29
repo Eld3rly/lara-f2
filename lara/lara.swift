@@ -6,11 +6,12 @@
 //
 
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import Darwin
 
 enum taboptions {
-    case applying, tweaks, files, logs
+    case applying, logs, settings
 }
 
 var weonadebugbuild_pjbweouttahereexclamationmark: Bool = false
@@ -44,44 +45,53 @@ struct lara: App {
         if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") {
             globallogger.capture()
         }
+
+        // Redesigned UI: transparent navigation bars and clear List/Collection
+        // backgrounds so the shared animated aurora background shows through
+        // every pushed screen, not only the main tabs.
+        let navAppearance = UINavigationBarAppearance()
+        navAppearance.configureWithTransparentBackground()
+        navAppearance.backgroundColor = .clear
+        navAppearance.shadowColor = .clear
+        navAppearance.titleTextAttributes = [.foregroundColor: UIColor.white]
+        navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        UINavigationBar.appearance().standardAppearance = navAppearance
+        UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
+        UINavigationBar.appearance().compactAppearance = navAppearance
+        UITableView.appearance().backgroundColor = .clear
+        UICollectionView.appearance().backgroundColor = .clear
     }
     
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $selectedtab) {
-                ContentView()
-                    .tabItem {
-                        Image(systemName: "wrench.and.screwdriver.fill")
+            ZStack {
+                LaraAnimatedBackground()
+
+                ZStack {
+                    // Keep the main screen alive across tab switches so an
+                    // in-flight pipeline or RemoteCall restore keeps its state.
+                    MainHomeView(mgr: mgr)
+                        .opacity(selectedtab == .applying ? 1 : 0)
+                        .allowsHitTesting(selectedtab == .applying)
+                        .accessibilityHidden(selectedtab != .applying)
+
+                    if selectedtab == .logs {
+                        LogsView(logger: globallogger)
+                            .transition(.opacity)
                     }
-                    .tag(taboptions.applying)
-                
-                // this has gotta fucking go
-                TweaksView(mgr: mgr)
-                    .tabItem {
-                        Image(systemName: "ant.fill")
+                    if selectedtab == .settings {
+                        SettingsTabView()
+                            .transition(.opacity)
                     }
-                    .tag(taboptions.tweaks)
-                
-                
-                // i'm gonna strangle you root (the weight of your actions will crush you)
-                if showfmintabs {
-                    SantanderView(startPath: "/")
-                        .tabItem {
-                            Image(systemName: "folder.fill")
-                        }
-                        .tag(taboptions.files)
                 }
-                
-                // this too
-                if logsdisplaymode == .tabs {
-                    LogsView(logger: globallogger)
-                        .tabItem {
-                            Image(systemName: "terminal")
-                        }
-                        .tag(taboptions.logs)
-                }
+                .animation(.easeInOut(duration: 0.18), value: selectedtab)
             }
             .environmentObject(mgr)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                LaraTabBar(selection: $selectedtab)
+            }
+            .preferredColorScheme(.dark)
+            .tint(LaraTheme.accent)
             .overlay {
                 if mgr.showrespring {
                     respringview()

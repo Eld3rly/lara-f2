@@ -40,6 +40,7 @@ struct DeviceReportView: View {
             } footer: {
                 Text("Attach this report when asking for help with a device or build. It contains no Apple ID or password.")
             }
+            .laraCardRow()
 
             Section {
                 ScrollView {
@@ -53,7 +54,9 @@ struct DeviceReportView: View {
             } header: {
                 Text("Report")
             }
+            .laraCardRow()
         }
+        .laraScreen()
         .navigationTitle(L("Device Report"))
         .onAppear {
             if report.isEmpty { generate() }

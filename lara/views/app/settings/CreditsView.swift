@@ -9,8 +9,7 @@ import SwiftUI
 
 struct CreditsView: View {
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section(header: HeaderLabel(text: "Better lara-f2", icon: "star.fill")) {
                     LinkCreditCell(name: "Eld3rly", description: "Maintainer & integrator of Better lara-f2 — connected and unified the base lara-f2 project, Terminus runtime, device-support fixes and community fork patches into one release", url: "https://github.com/Eld3rly") {
                         LinkCreditIcon(url: "https://github.com/Eld3rly.png")
@@ -203,7 +202,7 @@ struct CreditsView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            .navigationTitle("Credits")
-        }
+        .laraScreen()
+        .navigationTitle("Credits")
     }
 }
