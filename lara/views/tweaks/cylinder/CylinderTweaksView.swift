@@ -19,24 +19,6 @@ struct CylinderTweaksView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack(spacing: 8) {
-                        Image(systemName: "flask.fill")
-                            .foregroundColor(.orange)
-                        Text(L("EXPERIMENTAL"))
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.orange)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.12))
-                            .clipShape(Capsule())
-                        Spacer()
-                    }
-                    Text(L("Select effects, then open SpringBoard Apply & Hooks and tap Apply to Home Screen. The effects are baked for your current layout and driven by SpringBoard's own page scroll."))
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
                 Section(header: HeaderLabel(text: "Cylinder", icon: "circle.dashed"),
                         footer: Text("Cylinder-Reborn feature port: Lua-driven icon page-swipe effects. Enabled/randomize/effect/formula settings mirror com.ryannair05.cylinder; Randomize gives each page its own random selected effect on Apply.")) {
                     Toggle(L("Enable Cylinder"), isOn: $prefs.enabled)
@@ -108,15 +90,6 @@ struct CylinderTweaksView: View {
                     }
                 }.laraCardRow()
 
-                Section(header: HeaderLabel(text: "Credits & License", icon: "info.circle")) {
-                    Text("Cylinder-Reborn by Ryan Nair (ryannair05), originally Cylinder by Reed Weichler (rweichler), with effects by Beta382, JGTweaks, KnifeOfPi, Qaanol, ViktorX11, cylgom, gertab, r_idn, supermamon and contributors. MIT License.")
-                        .font(.footnote)
-                    Text("Embedded Lua 5.5.1, Copyright © 1994–2026 Lua.org, PUC-Rio, MIT License.")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                    Link("Cylinder-Reborn on GitHub", destination: URL(string: "https://github.com/ryannair05/Cylinder-Reborn")!)
-                    Link("Lua", destination: URL(string: "https://www.lua.org")!)
-                }
             }
             .navigationTitle("Cylinder")
             .onAppear {

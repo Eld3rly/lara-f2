@@ -331,38 +331,6 @@ struct SystemColor: View {
                     Text("Your colors are saved automatically (\(editedcount) changed). After a reboot, open this page and tap ✓ to reapply them.")
                 }.laraCardRow()
 
-                Section {
-                    HStack(alignment: .top) {
-                        AsyncImage(url: URL(string: "https://github.com/yupa-tt.png")) { image in
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        } placeholder: {
-                            ProgressView()
-                        }
-                        .frame(width: 40, height: 40)
-                        .clipShape(Circle())
-
-                        VStack(alignment: .leading) {
-                            Text("Yupa")
-                                .font(.headline)
-
-                            Text("The original [SystemColors Patcher](https://yupa-tt.github.io/SystemColor/).")
-                                .font(.subheadline)
-                                .foregroundColor(Color.secondary)
-                        }
-
-                        Spacer()
-                    }
-                    .onTapGesture {
-                        if let url = URL(string: "https://github.com/yupa-tt"),
-                           UIApplication.shared.canOpenURL(url) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
-                } header: {
-                    Text("Credits")
-                }.laraCardRow()
             }
             .navigationTitle("SystemColors")
             .toolbar {

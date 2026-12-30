@@ -166,38 +166,6 @@ struct CardView: View {
                     )
                 }
 
-                Section {
-                    HStack(alignment: .top) {
-                        AsyncImage(url: URL(string: "https://github.com/drkm9743.png")) { image in
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        } placeholder: {
-                            ProgressView()
-                        }
-                        .frame(width: 40, height: 40)
-                        .clipShape(Circle())
-
-                        VStack(alignment: .leading) {
-                            Text("drkm9743")
-                                .font(.headline)
-
-                            Text("Inspiration.")
-                                .font(.subheadline)
-                                .foregroundColor(Color.secondary)
-                        }
-
-                        Spacer()
-                    }
-                    .onTapGesture {
-                        if let url = URL(string: "https://github.com/drkm9743"),
-                           UIApplication.shared.canOpenURL(url) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
-                } header: {
-                    Text("Credits")
-                }.laraCardRow()
             }
         }
         .navigationTitle("Card Overwrite")

@@ -82,6 +82,24 @@ struct CreditsView: View {
                     LinkCreditCell(name: "cudatuda", description: "APFS immutable/internal flag clearing for 3 App Bypass", url: "https://github.com/cudatuda") {
                         LinkCreditIcon(url: "https://github.com/cudatuda.png")
                     }
+                    LinkCreditCell(name: "0xjf", description: "Powercuff and SBCustomizer", url: "https://github.com/zeroxjf") {
+                        LinkCreditIcon(url: "https://github.com/zeroxjf.png")
+                    }
+                    LinkCreditCell(name: "Scream", description: "Hide Icon Labels fix", url: "https://github.com/Scr-eam") {
+                        LinkCreditIcon(url: "https://github.com/Scr-eam.png")
+                    }
+                    LinkCreditCell(name: "drkm9743", description: "Card Overwrite inspiration", url: "https://github.com/drkm9743") {
+                        LinkCreditIcon(url: "https://github.com/drkm9743.png")
+                    }
+                    LinkCreditCell(name: "Yupa", description: "Original SystemColors Patcher", url: "https://github.com/yupa-tt") {
+                        LinkCreditIcon(url: "https://github.com/yupa-tt.png")
+                    }
+                    LinkCreditCell(name: "ShintoKosei", description: "App Decrypt streaming ZIP64 / large-app OOM and Mach port fixes (PR #328)", url: "https://github.com/ShintoKosei") {
+                        LinkCreditIcon(url: "https://github.com/ShintoKosei.png")
+                    }
+                    LinkCreditCell(name: "kesierzg", description: "SystemColor light/dark themes, JIT attach fix and A18 exploit tunable (PR #332)", url: "https://github.com/kesierzg") {
+                        LinkCreditIcon(url: "https://github.com/kesierzg.png")
+                    }
                 }.laraCardRow()
                 Section(header: HeaderLabel(text: "Base project & upstream credits", icon: "heart.fill")) {
                 LinkCreditCell(name: "Ping-2o", description: "lara-f2 upstream — base project for Better lara-f2", url: "https://github.com/Ping-2o") {
