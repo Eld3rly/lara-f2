@@ -760,6 +760,28 @@ final class TweakProfileStore: ObservableObject {
         return defaults.bool(forKey: "LiveWPEnabled") && !path.isEmpty && fm.fileExists(atPath: path)
     }
 
+    private var cylinderSelectedRefs: [[String: String]] {
+        let raw = defaults.array(forKey: "cylinder_effect") as? [[String: Any]] ?? []
+        return raw.compactMap { row in
+            guard let name = row["effect"] as? String, !name.isEmpty,
+                  let folder = row["effectFolder"] as? String, !folder.isEmpty else { return nil }
+            return ["effect": name, "effectFolder": folder]
+        }
+    }
+
+    private var cylinderActive: Bool {
+        defaults.bool(forKey: "cylinder_enabled") && !cylinderSelectedRefs.isEmpty
+    }
+
+    private func cylinderSelectedPaths() -> [String] {
+        let refs = cylinderSelectedRefs
+        guard !refs.isEmpty else { return [] }
+        let effects = CylinderCatalogModel.loadAllEffects().effects
+        return refs.compactMap { ref in
+            effects.first { $0.name == ref["effect"] && $0.folder == ref["effectFolder"] }?.path
+        }
+    }
+
     private var powercuffLevel: String {
         let level = defaults.string(forKey: "cy.powercuff.level") ?? "off"
         return level.isEmpty ? "off" : level
@@ -982,6 +1004,13 @@ final class TweakProfileStore: ObservableObject {
                 self?.notifyExternalDefaultsChanged()
             })
         }
+        if cylinderActive {
+            let refs = cylinderSelectedRefs
+            items.append(SavedTweakItem(id: "cylinder", title: "Cylinder Live", subtitle: "\(refs.count) effect(s)" + (defaults.bool(forKey: "cylinder_randomized") ? " · random per page" : ""), tier: .springBoard) { [weak self] in
+                self?.defaults.set(false, forKey: "cylinder_enabled")
+                self?.notifyExternalDefaultsChanged()
+            })
+        }
         if p.dynamicStageEnabled {
             let slots = max(1, min(4, defaults.integer(forKey: "cy.stage.slots") == 0 ? 4 : defaults.integer(forKey: "cy.stage.slots")))
             items.append(SavedTweakItem(id: "dynamicStage", title: "Dynamic Stage Lite", subtitle: "\(slots) slot(s)", tier: .springBoard) { [weak self] in self?.update { $0.dynamicStageEnabled = false } })
@@ -1062,6 +1091,7 @@ final class TweakProfileStore: ObservableObject {
         let stDisabled = defaults.bool(forKey: "lara.screentime.disabled")
         let sblActive = snowBoardLiteActive
         let liveWP = liveWPActive
+        let cylActive = cylinderActive
         let pcLevel = powercuffLevel
         let prefRecords = savedPreferenceRecords
         let extraIDs = extraActiveIDs
@@ -1101,7 +1131,7 @@ final class TweakProfileStore: ObservableObject {
                 snapshot.hideNewAppDots, snapshot.zeroWakeAnimation, snapshot.zeroBacklightFade,
                 snapshot.doubleTapToLock, snapshot.appSwitcherGridEnabled, snapshot.homeLayoutExtrasEnabled,
                 snapshot.sbCustomizerExtrasEnabled, snapshot.switcherAutoCloseEnabled,
-                sblActive, liveWP, snapshot.dynamicStageEnabled, snapshot.lockedPreviewsEnabled,
+                sblActive, liveWP, cylActive, snapshot.dynamicStageEnabled, snapshot.lockedPreviewsEnabled,
                 snapshot.fastLockXAlwaysOn, snapshot.silentAutomationsEnabled
             ]
             stepCount += rcFlags.filter { $0 }.count
@@ -1375,6 +1405,7 @@ final class TweakProfileStore: ObservableObject {
                     (snapshot.switcherAutoCloseEnabled, "switcherAutoClose", "Switcher Auto-Close"),
                     (sblActive, "snowBoardLite", "SnowBoard Lite Theme"),
                     (liveWP, "liveWP", "LiveWP Wallpaper"),
+                    (cylActive, "cylinder", "Cylinder Live"),
                     (snapshot.dynamicStageEnabled, "dynamicStage", "Dynamic Stage Lite"),
                     (snapshot.lockedPreviewsEnabled, "lockedPreviews", "Locked App Previews"),
                     (snapshot.fastLockXAlwaysOn, "fastLockX", "FastLockX Always-On"),
@@ -1586,6 +1617,17 @@ final class TweakProfileStore: ObservableObject {
                             guarded("liveWP", "LiveWP Wallpaper") {
                                 let ok = cy_livewp_apply(cyProc)
                                 return (ok ? .applied : .failed, ok ? "Applied" : "Failed")
+                            }
+                        }
+                        if cylActive {
+                            guarded("cylinder", "Cylinder Live") {
+                                let paths = self.cylinderSelectedPaths()
+                                guard !paths.isEmpty else { return (.skipped, "No effects selected") }
+                                let randomized = self.defaults.bool(forKey: "cylinder_randomized")
+                                let rawSpeed = self.defaults.double(forKey: "cylinder_turnSpeed")
+                                let speed = (rawSpeed >= 0.5 && rawSpeed <= 3) ? rawSpeed : 1.0
+                                let result = CylinderSpringBoardBridge.applyLive(paths: paths, randomize: randomized, turnSpeed: speed)
+                                return (result.ok ? .applied : .failed, result.message)
                             }
                         }
                         if snapshot.dynamicStageEnabled {
@@ -2351,6 +2393,7 @@ final class TweakProfileStore: ObservableObject {
 
         if sblWasActive { _ = cy_sbl_stop(cyProc) }
         if liveWPWasActive { _ = cy_livewp_stop(cyProc) }
+        if cylinderActive { _ = CylinderSpringBoardBridge.removeLive() }
         if snapshot.dynamicStageEnabled {
             _ = cy_stagestrip_stop(cyProc)
             cy_stagestrip_forget()
@@ -2432,6 +2475,12 @@ final class TweakProfileStore: ObservableObject {
         defaults.removeObject(forKey: Self.persistentNeedsApplyKey)
         defaults.set(false, forKey: "SnowBoardLiteEnabled")
         defaults.set(false, forKey: "LiveWPEnabled")
+        defaults.set(false, forKey: "cylinder_enabled")
+        defaults.removeObject(forKey: "cylinder_effect")
+        defaults.removeObject(forKey: "cylinder_formula")
+        defaults.removeObject(forKey: "cylinder_selectedFormula")
+        defaults.set(false, forKey: "cylinder_randomized")
+        defaults.removeObject(forKey: "cylinder_turnSpeed")
         defaults.set("off", forKey: "cy.powercuff.level")
         defaults.set(false, forKey: "lara.ota.disabled")
         defaults.set(false, forKey: "lara.screentime.disabled")

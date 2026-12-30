@@ -12,7 +12,7 @@ import Foundation
 import Combine
 
 final class CylinderPrefs: ObservableObject {
-    @Published var enabled: Bool = true { didSet { save() } }
+    @Published var enabled: Bool = false { didSet { save() } }
     @Published var randomized: Bool = false { didSet { save() } }
     @Published var selected: [[String: String]] = [] { didSet { save() } }
     @Published var formulas: [String: [[String: String]]] = [:] { didSet { save() } }
