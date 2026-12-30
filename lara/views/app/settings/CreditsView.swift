@@ -61,19 +61,22 @@ struct CreditsView: View {
                     LinkCreditCell(name: "da-vinci-noob", description: "RemoteCall call serialization and iOS 27 tweak hardening work", url: "https://github.com/da-vinci-noob") {
                         LinkCreditIcon(url: "https://github.com/da-vinci-noob.png")
                     }
-                    LinkCreditCell(name: "IPPYZ", description: "HomePreview Swift 6.2 type-check fixes", url: "https://github.com/IPPYZ") {
+                    LinkCreditCell(name: "IPPYZ", description: "HomePreview Swift 6.2 type-check fixes and MarketplaceEnabler port", url: "https://github.com/IPPYZ") {
                         LinkCreditIcon(url: "https://github.com/IPPYZ.png")
+                    }
+                    LinkCreditCell(name: "ichitaso", description: "MarketplaceEnabler (khanhduytran0/aintuitweaks) original marketplace eligibility and region-spoof logic", url: "https://github.com/ichitaso/MarketplaceEnabler") {
+                        LinkCreditIcon(url: "https://github.com/ichitaso.png")
                     }
                     LinkCreditCell(name: "aidasjurk", description: "HomePreview type-check split for Xcode 26", url: "https://github.com/aidasjurk") {
                         LinkCreditIcon(url: "https://github.com/aidasjurk.png")
                     }
-                    LinkCreditCell(name: "CHAMALY", description: "Signed-profile rejection reason in UI and logs", url: "https://github.com/CHAMALY") {
+                    LinkCreditCell(name: "CHAMALY", description: "Signed-profile rejection reason in UI/log and libkrw template-family fallback fix", url: "https://github.com/CHAMALY") {
                         LinkCreditIcon(url: "https://github.com/CHAMALY.png")
                     }
-                    LinkCreditCell(name: "RyoKamui", description: "APFS parent-namecache path resolution", url: "https://github.com/RyoKamui") {
+                    LinkCreditCell(name: "RyoKamui", description: "APFS parent-namecache path resolution and Diagnostic Reports cleaner", url: "https://github.com/RyoKamui") {
                         LinkCreditIcon(url: "https://github.com/RyoKamui.png")
                     }
-                    LinkCreditCell(name: "jacobyz211", description: "Cyanide Beta 6 SBCustomizer, Drag Coefficient, journal undo and Dock grid fixes", url: "https://github.com/jacobyz211") {
+                    LinkCreditCell(name: "jacobyz211", description: "Pullover Lite floating app host, App Switcher controller refresh, iOS 27 Dock hide and Cyanide Beta 6 tweak fixes", url: "https://github.com/jacobyz211") {
                         LinkCreditIcon(url: "https://github.com/jacobyz211.png")
                     }
                     LinkCreditCell(name: "cudatuda", description: "APFS immutable/internal flag clearing for 3 App Bypass", url: "https://github.com/cudatuda") {

@@ -138,6 +138,7 @@ struct RemoteView: View {
 
     var body: some View {
         List {
+            MarketplaceEnablerSection(mgr: mgr)
             homeSnowSection
             animeClockSection
             gravitySection

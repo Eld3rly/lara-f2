@@ -140,6 +140,14 @@ final class laramgr: ObservableObject {
     }
     var lifecycleTeardownInFlight = false
     var sceneIsActive = false
+    // Axon Lite / Pullover Lite background hold: while active, keep the
+    // SpringBoard RemoteCall and Terminus carrier alive in the background
+    // (with silent audio keep-alive). Off by default; release restores normal
+    // background teardown if lara is still backgrounded.
+    var axonLiteBackgroundHold = false
+    private var axonLiteHoldSkipped = false
+    var stageStripBackgroundHold = false
+    private var stageStripHoldSkipped = false
     var wasDsReadyBeforeLifecycle = false
     var wasRcReadyBeforeLifecycle = false
     private var vfsOpSeq = 0
@@ -592,6 +600,17 @@ final class laramgr: ObservableObject {
             completion()
             return
         }
+        if axonLiteBackgroundHold || stageStripBackgroundHold {
+            axonLiteHoldSkipped = axonLiteBackgroundHold
+            stageStripHoldSkipped = stageStripBackgroundHold
+            print("[lifecycle] suspendForBackground skipped: background hold active (axon=\(axonLiteBackgroundHold) stage=\(stageStripBackgroundHold))")
+            fflush(stdout)
+            logmsg("lifecycle background: background hold keeps RemoteCall/carrier alive")
+            completion()
+            return
+        }
+        axonLiteHoldSkipped = false
+        stageStripHoldSkipped = false
         backgroundSuspendInFlight = true
         sceneResume.invalidate(suspended: dsready)
         bumpLifecycleGeneration()
@@ -644,6 +663,30 @@ final class laramgr: ObservableObject {
                 }
             }
         }
+    }
+
+    // Called when Pullover Lite / Dynamic Stage Lite or Axon Lite stops. If a
+    // background hold skipped normal teardown, run it now when still in the
+    // background and no other hold remains active.
+    func releaseAxonLiteBackgroundHold() {
+        axonLiteBackgroundHold = false
+        finishBackgroundHoldIfNeeded()
+    }
+
+    func releaseStageStripBackgroundHold() {
+        stageStripBackgroundHold = false
+        finishBackgroundHoldIfNeeded()
+    }
+
+    private func finishBackgroundHoldIfNeeded() {
+        guard !axonLiteBackgroundHold, !stageStripBackgroundHold else { return }
+        guard axonLiteHoldSkipped || stageStripHoldSkipped else { return }
+        guard appInBackground, !sceneIsActive,
+              !backgroundSuspendInFlight, !lifecycleTeardownInFlight else { return }
+        axonLiteHoldSkipped = false
+        stageStripHoldSkipped = false
+        appInBackground = false
+        suspendForBackground {}
     }
 
     private func resumeAfterBackground(attempt: Int = 0) {
@@ -763,6 +806,8 @@ final class laramgr: ObservableObject {
         fflush(stdout)
         sceneIsActive = true
         appInBackground = false
+        axonLiteHoldSkipped = false
+        stageStripHoldSkipped = false
         if showrespring {
             showrespring = false
             logmsg("(respring) overlay cleared on foreground")

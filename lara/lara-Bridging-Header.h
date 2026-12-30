@@ -17,12 +17,14 @@
 #import "sbx.h"
 #import "IconServices.h"
 #import "rc.h"
+#import "MarketplaceEnablerPort.h"
 #import "RemoteCall.h"
 #import "rctest.h"
 #import "decrypt.h"
 #import "persistence.h"
 #import "ota.h"
 #import "screentime.h"
+#import "diagclean.h"
 #import "classes/cyanide_home/CHome.h"
 NSString *lara_flexclock(RemoteCall *proc, bool enabled, bool animated,
                          double height, double offset, NSString *tintHex, bool seconds);

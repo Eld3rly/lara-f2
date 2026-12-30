@@ -57,6 +57,7 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   live Gravity with shake/tilt, Home Screen Snow, Anime Clock, Dynamic Island Glow, status
   bar colors/clock formats, Icon Shapes, Saved Tweaks profile with two-phase respring-aware
   restore, Panic Guard, Backup Manager, JSON export/import, and full Russian localization.
+- **System maintenance & extra tweaks** (builds 112–113): Diagnostic Reports cleaner (`Tweaks → System`), Pullover Lite floating app host, Marketplace Enabler (3 App Bypass / EU region helper), App Switcher Grid controller refresh, iOS 27 Dock background/Dock grid fixes, and libkrw template-family fallback hardening.
 - **Redesigned Liquid Glass UI** (builds 106–110): native iOS 26/27 tab bar and
   `.glassEffect`/`.glassProminent` controls, animated dark-purple aurora background,
   one-tap main screen running exploit → system → RemoteCall → saved tweaks with live
@@ -291,11 +292,10 @@ scripts/, lara.xcodeproj        build files
   - `lxreeeeeeeeenz` — bounded MTE resume retry and RemoteCall shmem cache work;
   - `remontsuri` — RemoteCall shmem page-cache LRU eviction;
   - `da-vinci-noob` — RemoteCall call serialization;
-  - `IPPYZ` / `aidasjurk` — HomePreview Swift 6.2 type-check fixes;
-  - `CHAMALY` — signed-profile rejection reason in UI and logs;
-  - `RyoKamui` — APFS parent-namecache path resolution;
-  - `jacobyz211` — Cyanide Beta 6 SBCustomizer, Drag Coefficient, journal undo and Dock grid
-    fixes;
+  - `IPPYZ` / `aidasjurk` — HomePreview Swift 6.2 type-check fixes; IPPYZ also contributed the MarketplaceEnabler port (original logic by `ichitaso` / `khanhduytran0` aintuitweaks);
+  - `CHAMALY` — signed-profile rejection reason in UI/logs and libkrw template-family fallback fix;
+  - `RyoKamui` — APFS parent-namecache path resolution and Diagnostic Reports cleaner;
+  - `jacobyz211` — Pullover Lite floating app host, App Switcher controller refresh, iOS 27 Dock hide and Cyanide Beta 6 SBCustomizer, Drag Coefficient, journal undo and Dock grid fixes;
   - `cudatuda` — APFS immutable/internal flag clearing for 3 App Bypass;
   - **Lumid-Off / Larp-iOS** — customization suite (Gravity, Home Snow, Anime Clock, Dynamic Island Glow, status bar colors/clock, Icon Shapes), Saved Tweaks profile with two-phase restore / Panic Guard / Backup Manager / profile export-import, Russian localization base and runtime churn tuning; integrated and unified into Better lara-f2 by Eld3rly. Larp contributors: **rodrise1337** (runtime tuning, complete Russian localization) and **Mak5er** (Saved Tweaks profile / restore pipeline / backup manager / export-import). FlexClock anime clock artwork is credited to **tr3tol**.
 - **libkrw** — libkrw-style kernel R/W API conventions.
