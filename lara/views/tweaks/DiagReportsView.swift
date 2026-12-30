@@ -72,7 +72,7 @@ struct ANECacheView: View {
     private var ready: Bool { mgr.dsready && mgr.sbxready }
 
     private var cleanableBytes: UInt64 {
-        stats.lara_clone_bytes + stats.container_bytes
+        stats.lara_clone_bytes + stats.lara_asset_bytes + stats.container_bytes
     }
 
     var body: some View {
@@ -100,6 +100,9 @@ struct ANECacheView: View {
                 statRow(title: "Lara ANE clones (cleanable)",
                         value: cyFormatBytes(stats.lara_clone_bytes),
                         detail: "\(stats.lara_clone_entries) clone package\(stats.lara_clone_entries == 1 ? "" : "s")")
+                statRow(title: "Lara ANE model cache (cleanable)",
+                        value: cyFormatBytes(stats.lara_asset_bytes),
+                        detail: "\(stats.lara_asset_entries) com.roooot.lara* cache dir\(stats.lara_asset_entries == 1 ? "" : "s")")
                 statRow(title: "Other ANE clones (kept)",
                         value: cyFormatBytes(stats.other_clone_bytes),
                         detail: "Not touched by cleanup")
@@ -133,7 +136,7 @@ struct ANECacheView: View {
             } header: {
                 HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")
             } footer: {
-                Text("Cleanup removes only lara-created ANE clone packages (lara-* and legacy NNNN-kr/krb/kw/zero/max/exact/read-UUID .anepackage inside aned's clones folder) plus app-container krw_tmp, krw_leak, debug_leak_* and krw-models leftovers. System/Apple ANE models and other apps' entries are never touched. Existing purgeable cache may also be reclaimed by iOS after the device idles on charger + Wi-Fi + locked screen.")
+                Text("Cleanup removes only lara-created ANE clone packages (lara-* and legacy NNNN-kr/krb/kw/krw/zero/max/exact/read-UUID .anepackage inside aned's clones folder), lara-owned ModelAssetsCache directories (com.roooot.lara*) and app-container krw_tmp, krw_leak, debug_leak_* and krw-models leftovers. System/Apple ANE models and other apps' entries are never touched. Existing purgeable cache may also be reclaimed by iOS after the device idles on charger + Wi-Fi + locked screen.")
             }.laraCardRow()
         }
         .navigationTitle("ANE Cache")
@@ -144,7 +147,7 @@ struct ANECacheView: View {
             Button("Cancel", role: .cancel) {}
             Button("Clean", role: .destructive) { clean() }
         } message: {
-            Text("This deletes only lara-owned ANE clone packages and app-container work files. System ANE models are kept. Continue?")
+            Text("This deletes only lara-owned ANE clone packages, lara ModelAssetsCache directories and app-container work files. System ANE models are kept. Continue?")
         }
     }
 
