@@ -118,7 +118,7 @@ struct ANECacheView: View {
                         if scanning { ProgressView() }
                     }
                 }
-                .disabled(scanning || cleaning || (!mgr.dsready && !mgr.sbxready))
+                .disabled(scanning || cleaning || !ready)
 
                 Button(role: .destructive) {
                     showCleanConfirm = true
@@ -138,7 +138,7 @@ struct ANECacheView: View {
         }
         .navigationTitle("ANE Cache")
         .task {
-            if mgr.dsready { scan() }
+            if ready { scan() }
         }
         .alert("Clean Lara ANE Cache?", isPresented: $showCleanConfirm) {
             Button("Cancel", role: .cancel) {}
@@ -165,7 +165,7 @@ struct ANECacheView: View {
     }
 
     private func scan() {
-        guard !scanning, !cleaning else { return }
+        guard ready, !scanning, !cleaning else { return }
         scanning = true
         status = "Scanning…"
         DispatchQueue.global(qos: .userInitiated).async {
