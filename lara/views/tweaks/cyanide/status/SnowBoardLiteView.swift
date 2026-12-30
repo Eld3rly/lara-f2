@@ -50,6 +50,15 @@ struct SnowBoardLiteView: View {
                     Label(L("Restore Stock Icons"), systemImage: "arrow.counterclockwise")
                 }
                 .disabled(running || !mgr.rcready)
+                if !mgr.rcready {
+                    Text(L("RemoteCall on SpringBoard is not ready."))
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                } else if !cy_sbl_has_selected() {
+                    Text(L("Select a theme first."))
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
@@ -91,6 +100,9 @@ struct SnowBoardLiteView: View {
         .navigationTitle("SnowBoard Lite")
         .onAppear {
             cySyncVarRW(mgr)
+            if (UserDefaults.standard.string(forKey: "SnowBoardLiteSelectedThemeID") ?? "").isEmpty {
+                UserDefaults.standard.set(selectedID, forKey: "SnowBoardLiteSelectedThemeID")
+            }
             reloadManifest()
         }
         .fileImporter(isPresented: $showFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
