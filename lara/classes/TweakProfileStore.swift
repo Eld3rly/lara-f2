@@ -242,6 +242,9 @@ final class TweakProfileStore: ObservableObject {
     private static let persistentNeedsApplyKey = "larp.profile.persistentNeedsApply"
 
     static let systemColorPath = "/System/Library/PrivateFrameworks/CoreUI.framework/DesignLibrary-iOS.bundle/iOSRepositories/DarkStandard.car"
+    static let systemColorLightPath = "/System/Library/PrivateFrameworks/CoreUI.framework/DesignLibrary-iOS.bundle/iOSRepositories/LightStandard.car"
+    static let systemColorFiles = ["DarkStandard.car", "LightStandard.car"]
+    static let systemColorDir = "/System/Library/PrivateFrameworks/CoreUI.framework/DesignLibrary-iOS.bundle/iOSRepositories"
     static let homeBarAssetsPath = "/System/Library/PrivateFrameworks/MaterialKit.framework/Assets.car"
     static let lockDurationPrefsPath = "/var/mobile/Library/Preferences/com.apple.springboard.plist"
     static let nanoRegistryPlistPath = "/var/mobile/Library/Preferences/com.apple.NanoRegistry.plist"
@@ -341,11 +344,13 @@ final class TweakProfileStore: ObservableObject {
         docsURL.appendingPathComponent("BetterLaraTweakProfile.json")
     }
 
-    static var systemColorBackupURL: URL {
+    static func systemColorBackupURL(for file: String) -> URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SystemColor", isDirectory: true)
-            .appendingPathComponent("DarkStandard.car.orig")
+            .appendingPathComponent(file + ".orig")
     }
+
+    static var systemColorBackupURL: URL { systemColorBackupURL(for: "DarkStandard.car") }
 
     private var homeBarBackupURL: URL {
         docsURL.appendingPathComponent("CH_MaterialKit_Assets.car.backup")
@@ -761,7 +766,7 @@ final class TweakProfileStore: ObservableObject {
     }
 
     private var hasSystemColorBackup: Bool {
-        fm.fileExists(atPath: Self.systemColorBackupURL.path)
+        Self.systemColorFiles.contains { fm.fileExists(atPath: Self.systemColorBackupURL(for: $0).path) }
     }
 
     private var hasFontBackups: Bool {
@@ -2051,7 +2056,7 @@ final class TweakProfileStore: ObservableObject {
             dirBackupEntry(.featureFlags, url: featureFlagBackupDir, suffix: ".plist", canRestore: sysReady),
             fileBackupEntry(.homeBar, urls: [homeBarBackupURL], canRestore: sysReady),
             dirBackupEntry(.fonts, url: fontsBackupDir, suffix: nil, canRestore: sysReady),
-            fileBackupEntry(.systemColors, urls: [Self.systemColorBackupURL], canRestore: sysReady),
+            fileBackupEntry(.systemColors, urls: Self.systemColorFiles.map { Self.systemColorBackupURL(for: $0) }, canRestore: sysReady),
             dirBackupEntry(.passcode, url: passcodeBackupDir, suffix: nil, canRestore: mgr.sbxready),
             dirBackupEntry(.passcodeStyle, url: passcodeStyleBackupDir, suffix: ".orig", canRestore: mgr.sbxready),
             dirBackupEntry(.callRecording, url: callRecordingBackupDir, suffix: ".orig", canRestore: mgr.sbxready),
@@ -2091,13 +2096,20 @@ final class TweakProfileStore: ObservableObject {
                 }
             }
 
-            if (mgr.vfsready || mgr.sbxready), !self.fm.fileExists(atPath: Self.systemColorBackupURL.path) {
-                let data = (try? Data(contentsOf: URL(fileURLWithPath: Self.systemColorPath))) ?? (mgr.vfsready ? mgr.vfsread(path: Self.systemColorPath, maxSize: 32 * 1024 * 1024) : nil)
-                if let data, !data.isEmpty {
-                    try? self.fm.createDirectory(at: Self.systemColorBackupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    if (try? data.write(to: Self.systemColorBackupURL, options: .atomic)) != nil {
-                        created += 1; notes.append("SystemColors")
+            if mgr.vfsready || mgr.sbxready {
+                var addedColors = 0
+                for file in Self.systemColorFiles {
+                    let backup = Self.systemColorBackupURL(for: file)
+                    guard !self.fm.fileExists(atPath: backup.path) else { continue }
+                    let path = Self.systemColorDir + "/" + file
+                    let data = (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? (mgr.vfsready ? mgr.vfsread(path: path, maxSize: 32 * 1024 * 1024) : nil)
+                    if let data, !data.isEmpty {
+                        try? self.fm.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        if (try? data.write(to: backup, options: .atomic)) != nil { addedColors += 1 }
                     }
+                }
+                if addedColors > 0 {
+                    created += 1; notes.append("SystemColors")
                 }
             }
 
@@ -2197,9 +2209,17 @@ final class TweakProfileStore: ObservableObject {
         case .systemColors:
             guard mgr.sbxready || mgr.vfsready else { return (false, "Needs VFS or SBX", false, false) }
             guard hasSystemColorBackup else { return (false, "No backup found", false, false) }
-            let res = mgr.lara_overwritefile(target: Self.systemColorPath, source: Self.systemColorBackupURL.path)
-            if res.ok { update { $0.systemColorOverrides = [:] } }
-            return (res.ok, res.ok ? "Original SystemColors restored" : res.message, res.ok, false)
+            var okAll = true
+            var restored = 0
+            for file in Self.systemColorFiles {
+                let backup = Self.systemColorBackupURL(for: file)
+                guard fm.fileExists(atPath: backup.path) else { continue }
+                let target = Self.systemColorDir + "/" + file
+                let res = mgr.lara_overwritefile(target: target, source: backup.path)
+                if res.ok { restored += 1 } else { okAll = false }
+            }
+            if okAll { update { $0.systemColorOverrides = [:] } }
+            return (okAll && restored > 0, okAll ? "Original SystemColors restored" : "Restore incomplete", okAll && restored > 0, false)
         case .passcode:
             guard mgr.sbxready else { return (false, "Needs SBX", false, false) }
             guard let basePath = resolveTelephonyBasePath() else { return (false, "TelephonyUI cache not found", false, false) }
@@ -2423,34 +2443,41 @@ final class TweakProfileStore: ObservableObject {
     }
 
     private func reapplySystemColors(mgr: laramgr, overrides: [String: [UInt8]]) -> (ok: Bool, message: String) {
-        let sourceURL = hasSystemColorBackup ? Self.systemColorBackupURL : URL(fileURLWithPath: Self.systemColorPath)
-        guard var data = try? Data(contentsOf: sourceURL) else {
-            return (false, "Could not read DarkStandard.car")
-        }
-        if !hasSystemColorBackup {
-            try? fm.createDirectory(at: Self.systemColorBackupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: Self.systemColorBackupURL, options: .atomic)
-        }
-        do {
-            let parsed = try carparser.parse(data)
-            var patched = 0
-            for e in parsed {
-                guard let rgba = overrides[e.name], rgba.count == 4 else { continue }
-                data[e.coloroff]     = rgba[2]
-                data[e.coloroff + 1] = rgba[1]
-                data[e.coloroff + 2] = rgba[0]
-                data[e.coloroff + 3] = rgba[3]
-                patched += 1
+        var totalPatched = 0
+        var appliedFiles = 0
+        var lastMessage = ""
+        for file in Self.systemColorFiles {
+            let systemPath = Self.systemColorDir + "/" + file
+            let backupURL = Self.systemColorBackupURL(for: file)
+            let sourceURL = fm.fileExists(atPath: backupURL.path) ? backupURL : URL(fileURLWithPath: systemPath)
+            guard var data = try? Data(contentsOf: sourceURL) else { continue }
+            if !fm.fileExists(atPath: backupURL.path) {
+                try? fm.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: backupURL, options: .atomic)
             }
-            guard patched > 0 else { return (false, "No matching color entries") }
-            let tmp = NSTemporaryDirectory() + "larp_profile_patched.car"
-            try data.write(to: URL(fileURLWithPath: tmp))
-            defer { try? fm.removeItem(atPath: tmp) }
-            let res = mgr.lara_overwritefile(target: Self.systemColorPath, source: tmp)
-            return (res.ok, res.ok ? "\(patched) color(s) applied" : res.message)
-        } catch {
-            return (false, error.localizedDescription)
+            do {
+                let parsed = try carparser.parse(data)
+                var patched = 0
+                for e in parsed {
+                    guard let rgba = overrides[e.name], rgba.count == 4 else { continue }
+                    data[e.coloroff]     = rgba[2]
+                    data[e.coloroff + 1] = rgba[1]
+                    data[e.coloroff + 2] = rgba[0]
+                    data[e.coloroff + 3] = rgba[3]
+                    patched += 1
+                }
+                guard patched > 0 else { continue }
+                let tmp = NSTemporaryDirectory() + "larp_profile_patched_\(file)"
+                try data.write(to: URL(fileURLWithPath: tmp))
+                defer { try? fm.removeItem(atPath: tmp) }
+                let res = mgr.lara_overwritefile(target: systemPath, source: tmp)
+                if res.ok { totalPatched += patched; appliedFiles += 1 } else { lastMessage = res.message }
+            } catch {
+                lastMessage = error.localizedDescription
+            }
         }
+        if appliedFiles > 0 { return (true, "\(totalPatched) color(s) applied") }
+        return (false, lastMessage.isEmpty ? "No matching color entries" : lastMessage)
     }
 
     private func reapplyLiquidGlass(mgr: laramgr, keys: [String: Bool]) -> (ok: Bool, message: String) {

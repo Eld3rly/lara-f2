@@ -62,6 +62,8 @@ struct SettingsView: View {
 
     @AppStorage("rcDockUnlimited") private var rcDockUnlimited: Bool = false
     @AppStorage("appLanguage") private var appLanguage: String = AppLanguage.system.rawValue
+    @AppStorage("lara.a18_wired_mb") private var a18WiredMB: Int = 2048
+    private var isA18: Bool { String(cString: lara_profile_current_machine()).hasPrefix("iPhone17,") }
 
     var body: some View {
         List {
@@ -159,6 +161,20 @@ struct SettingsView: View {
                         title: L("Modify Offsets"),
                         subtitle: L("Kernelcache offsets and manual profile values")
                     )
+                }
+                if isA18 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker("A18 wired memory", selection: $a18WiredMB) {
+                            Text("512 MB").tag(512)
+                            Text("1 GB").tag(1024)
+                            Text("1.5 GB").tag(1536)
+                            Text("2 GB (default)").tag(2048)
+                        }
+                        .pickerStyle(.menu)
+                        Text(L("A18 devices use a memory-heavy exploit path. Lower this if the exploit gets jetsam-killed; changes apply on the next Run Exploit."))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
                 }
             } header: {
                 HeaderLabel(text: "Exploit", icon: "ant")

@@ -143,8 +143,10 @@ struct JitCandidatesView: View {
                 return
             }
             DispatchQueue.global(qos: .userInitiated).async {
-                let err: Int32 = app.bundleID.withCString { cstr in
-                    enable_jit(sbProc, cstr)
+                let err: Int32 = app.executable.withCString { exec in
+                    app.bundlePath.withCString { path in
+                        enable_jit(sbProc, exec, path)
+                    }
                 }
                 DispatchQueue.main.async {
                     enablingID = nil
