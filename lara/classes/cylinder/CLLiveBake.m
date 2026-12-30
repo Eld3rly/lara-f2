@@ -362,6 +362,15 @@ CLLiveBakeResult *CLLiveBake(CLLiveSnapshot *snapshot, CLCylinderEngine *engine,
             continue;
         }
 
+        // scriptIndex == -2 means live-random mode: pick one of the loaded
+        // selected effects for each page, so swiping to another page shows a
+        // different (randomly chosen) effect than its neighbours.
+        int pageScript = scriptIndex;
+        if (scriptIndex == -2) {
+            int loaded = (int)cl_engine_loaded_count(engine);
+            pageScript = loaded > 1 ? (int)arc4random_uniform((uint32_t)loaded) : 0;
+        }
+
         const int entryCount = iconCount + 1;
         double *samples = calloc((size_t)entryCount * (size_t)sampleCount * kCLLiveRow, sizeof(double));
         if (!samples) {
@@ -372,7 +381,7 @@ CLLiveBakeResult *CLLiveBake(CLLiveSnapshot *snapshot, CLCylinderEngine *engine,
         for (int s = 0; s < sampleCount; s++) {
             double u = (double)(s - samplesPerSide) / (double)samplesPerSide;
             cl_engine_run_layout_frame(engine, u * scriptWidth,
-                                       snapshot.screenWidth, snapshot.screenHeight, scriptIndex);
+                                       snapshot.screenWidth, snapshot.screenHeight, pageScript);
             int available = cl_engine_entry_count(engine);
             for (int e = 0; e < entryCount; e++) {
                 double *row = samples + ((size_t)e * (size_t)sampleCount + (size_t)s) * kCLLiveRow;

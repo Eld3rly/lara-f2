@@ -55,7 +55,7 @@ struct CylinderSpringBoardView: View {
             }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Live Home Screen", icon: "sparkles"),
-                    footer: Text("Apply runs the selected effects here against your real home screen layout and hands SpringBoard the result as ordinary animations, which its own page scroll then drives. It connects first if lara is not connected. Apply again after changing the speed, moving icons, adding or removing pages, rotating the device, or a respring. On an iPhone Duo one Apply covers both the outer and the inner home screen. With Randomize on, each Apply picks one of the selected effects. Home screen pages only: folders, the Dock, Today View and App Library are left alone.")) {
+                    footer: Text("Apply runs the selected effects here against your real home screen layout and hands SpringBoard the result as ordinary animations, which its own page scroll then drives. It connects first if lara is not connected. Apply again after changing the speed, moving icons, adding or removing pages, rotating the device, or a respring. On an iPhone Duo one Apply covers both the outer and the inner home screen. With Randomize on, each Apply picks a random selected effect for every page, so swiping to another page shows a different effect; Apply again to reshuffle. Home screen pages only: folders, the Dock, Today View and App Library are left alone.")) {
                 CylinderReapplyRow(mgr: mgr, title: "Apply to Home Screen",
                                    enabled: !running && prefs.enabled && !selectedEffects.isEmpty)
 

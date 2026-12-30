@@ -38,7 +38,7 @@ struct CylinderTweaksView: View {
                         .foregroundColor(.secondary)
                 }
                 Section(header: HeaderLabel(text: "Cylinder", icon: "circle.dashed"),
-                        footer: Text("Cylinder-Reborn feature port: Lua-driven icon page-swipe effects. Enabled/randomize/effect/formula settings mirror com.ryannair05.cylinder.")) {
+                        footer: Text("Cylinder-Reborn feature port: Lua-driven icon page-swipe effects. Enabled/randomize/effect/formula settings mirror com.ryannair05.cylinder; Randomize gives each page its own random selected effect on Apply.")) {
                     Toggle(L("Enable Cylinder"), isOn: $prefs.enabled)
                     Toggle(L("Randomize Effects"), isOn: $prefs.randomized)
                         .disabled(!prefs.enabled)

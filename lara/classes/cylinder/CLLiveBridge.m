@@ -1351,7 +1351,10 @@ int cl_live_apply(const char *const *paths, int count, int randomize,
             break;
         }
         int loaded = cl_engine_loaded_count(engine);
-        int scriptIndex = randomize ? (int)arc4random_uniform((uint32_t)loaded) : -1;
+        // Randomize = per-page live random: CLLiveBake(-2) picks a random
+        // selected effect for every page; non-random runs all selected scripts together.
+        (void)loaded;
+        int scriptIndex = randomize ? -2 : -1;
 
         oldMode = r_settle_get_mode();
         r_settle_set_mode(2);
