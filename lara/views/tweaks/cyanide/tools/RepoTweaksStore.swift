@@ -65,11 +65,12 @@ struct RepoSource: Identifiable, Hashable {
 final class RepoTweaksStore: ObservableObject {
     static let shared = RepoTweaksStore()
 
-    static let defaultRepoURL = "https://raw.githubusercontent.com/MinePlayer16/MinePlayer16.github.io/refs/heads/main/repotweaks.json"
+    static let defaultRepoURL = "https://raw.githubusercontent.com/34306/jinsb/main/jinsb/default_source.json"
+    static let legacyDefaultRepoURL = "https://raw.githubusercontent.com/MinePlayer16/MinePlayer16.github.io/refs/heads/main/repotweaks.json"
     static let sourcesEnabledKey = "RepoSourcesEnabled"
     static let defaultRepoRemovedKey = "RepoTweaksDefaultRepoRemovedURL"
     static let defaultSeedVersionKey = "RepoTweaksDefaultReposSeedVersion"
-    static let defaultSeedVersion = "7"
+    static let defaultSeedVersion = "8"
 
     static let urlsKey = "RepoTweaksURLs"
     static let cachesKey = "RepoTweaksCaches"
@@ -220,11 +221,18 @@ final class RepoTweaksStore: ObservableObject {
     func seedDefaultRepos() {
         let d = UserDefaults.standard
         var changed = false
+        // Remove the old MinePlayer16 default source: its tweaks target old
+        // iOS versions and are unsupported on iOS 27.
+        if let idx = sources.firstIndex(where: { $0.url == Self.legacyDefaultRepoURL }) {
+            sources.remove(at: idx)
+            d.removeObject(forKey: Self.defaultRepoRemovedKey)
+            changed = true
+        }
         let removedByUser = d.string(forKey: Self.defaultRepoRemovedKey) == Self.defaultRepoURL
         if !removedByUser && !sources.contains(where: { $0.url == Self.defaultRepoURL }) {
             sources.append(RepoSource(url: Self.defaultRepoURL,
-                                      repoName: "MinePlayer16's Repository",
-                                      author: "MinePlayer16/Iggy05",
+                                      repoName: "jinsb",
+                                      author: "34306",
                                       tweaks: []))
             changed = true
         }
@@ -285,53 +293,71 @@ final class RepoTweaksStore: ObservableObject {
                 self.finishOnMain(completion, false, "Repository JSON is invalid.")
                 return
             }
-            // Download every listed script off-main before publishing the feed.
+            // Download every listed script concurrently (old sources with many
+            // dead links used to take 20s+ per tweak, serially). Inline jinsb
+            // scripts and unsupported tweaks are handled without network.
             var downloaded: [String: String] = [:]
             var budget = Self.maxRepoScriptBytes
             var allScriptsOK = true
             var finalTweaks = sanitized.tweaks
-            for (idx, tweak0) in sanitized.tweaks.enumerated() {
-                var tweak = tweak0
-                guard budget > 0 else {
-                    allScriptsOK = false
-                    continue
-                }
-                let limit = min(Self.maxScriptBytes, budget)
-                if let inline = tweak.inlineScript, !inline.isEmpty {
-                    if inline.utf8.count <= limit {
-                        downloaded[tweak.id] = inline
-                        budget -= inline.utf8.count
+            let tweakList = sanitized.tweaks
+            let mergeLock = NSLock()
+            let count = tweakList.count
+            if count > 0 {
+                DispatchQueue.concurrentPerform(iterations: count) { idx in
+                    var tweak = tweakList[idx]
+                    var scriptOut: String? = nil
+                    var ok = true
+                    var bytes = 0
+                    if tweak.unsupportedMessage != nil {
+                        // Unsupported on this device/iOS: do not waste time
+                        // downloading a script that cannot be installed.
+                    } else if let inline = tweak.inlineScript, !inline.isEmpty {
+                        if inline.utf8.count <= Self.maxScriptBytes {
+                            scriptOut = inline
+                            bytes = inline.utf8.count
+                        } else {
+                            ok = false
+                        }
+                    } else {
+                        let resolvedURL = Self.resolveJinsbScriptURL(sourceURL: url, relativePath: tweak.scriptURL)
+                        let result = Self.downloadScriptSync(url: url, tweakID: tweak.id,
+                                                             scriptURL: resolvedURL,
+                                                             maxBytes: Self.maxScriptBytes, timeout: 8)
+                        if result.ok, let text = result.script {
+                            if tweak.jinsbPackage {
+                                if let parsed = Self.parseJinsbPackage(text) {
+                                    tweak.scriptURL = resolvedURL
+                                    tweak.inlineScript = nil
+                                    if !parsed.prefs.isEmpty { tweak.prefs = parsed.prefs }
+                                    scriptOut = parsed.script
+                                    bytes = parsed.script.utf8.count
+                                } else {
+                                    ok = false
+                                }
+                            } else {
+                                tweak.scriptURL = resolvedURL
+                                tweak.inlineScript = nil
+                                scriptOut = text
+                                bytes = text.utf8.count
+                            }
+                        } else {
+                            ok = false
+                        }
+                    }
+                    mergeLock.lock()
+                    if ok && bytes > 0 && budget > 0 && bytes <= budget {
+                        downloaded[tweak.id] = scriptOut
+                        budget -= bytes
                         finalTweaks[idx] = tweak
+                    } else if ok && bytes == 0 {
+                        finalTweaks[idx] = tweak
+                    } else if !ok {
+                        allScriptsOK = false
                     } else {
                         allScriptsOK = false
                     }
-                    continue
-                }
-                let resolvedURL = Self.resolveJinsbScriptURL(sourceURL: url, relativePath: tweak.scriptURL)
-                let result = Self.downloadScriptSync(url: url, tweakID: tweak.id,
-                                                     scriptURL: resolvedURL,
-                                                     maxBytes: limit, timeout: 20)
-                if result.ok, let text = result.script {
-                    if tweak.jinsbPackage {
-                        if let parsed = Self.parseJinsbPackage(text) {
-                            tweak.scriptURL = resolvedURL
-                            tweak.inlineScript = nil
-                            if !parsed.prefs.isEmpty { tweak.prefs = parsed.prefs }
-                            downloaded[tweak.id] = parsed.script
-                            budget -= parsed.script.utf8.count
-                            finalTweaks[idx] = tweak
-                        } else {
-                            allScriptsOK = false
-                        }
-                    } else {
-                        tweak.scriptURL = resolvedURL
-                        tweak.inlineScript = nil
-                        downloaded[tweak.id] = text
-                        budget -= text.utf8.count
-                        finalTweaks[idx] = tweak
-                    }
-                } else {
-                    allScriptsOK = false
+                    mergeLock.unlock()
                 }
             }
             DispatchQueue.main.async {
@@ -495,7 +521,13 @@ final class RepoTweaksStore: ObservableObject {
             let minIOS = stringOrEmpty(t["minIOS"])
             let maxIOS = stringOrEmpty(t["maxIOS"])
             let note = stringOrEmpty(t["compatibilityNote"])
-            let unsupported = stringOrEmpty(t["unsupportedMessage"])
+            var unsupported = stringOrEmpty(t["unsupportedMessage"])
+            if !minIOS.isEmpty && Self.compareIOSVersion(currentIOSVersion(), minIOS) == .orderedAscending {
+                unsupported = "Requires iOS \(minIOS)+."
+            }
+            if !maxIOS.isEmpty && Self.compareIOSVersion(currentIOSVersion(), maxIOS) == .orderedDescending {
+                unsupported = "Only for iOS \(maxIOS) and below."
+            }
             tweaks.append(RepoTweakEntry(
                 id: id,
                 name: name,
@@ -514,6 +546,24 @@ final class RepoTweaksStore: ObservableObject {
         let repoName = stringOrEmpty(dict["repoName"])
         return RepoSource(url: "", repoName: repoName.isEmpty ? "Repository" : repoName,
                           author: stringOrEmpty(dict["author"]), tweaks: tweaks)
+    }
+
+    private static func currentIOSVersion() -> String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+    }
+
+    private static func compareIOSVersion(_ a: String, _ b: String) -> ComparisonResult {
+        let pa = a.split(separator: ".").map { Int($0) ?? 0 }
+        let pb = b.split(separator: ".").map { Int($0) ?? 0 }
+        let n = max(pa.count, pb.count)
+        for i in 0..<n {
+            let x = i < pa.count ? pa[i] : 0
+            let y = i < pb.count ? pb[i] : 0
+            if x < y { return .orderedAscending }
+            if x > y { return .orderedDescending }
+        }
+        return .orderedSame
     }
 
     private static func jinsbOnlyNote(_ only: String, unsupported: inout String?) -> String? {
@@ -672,10 +722,16 @@ final class RepoTweaksStore: ObservableObject {
         var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         req.setValue("application/javascript, text/plain, */*", forHTTPHeaderField: "Accept")
         req.setValue("lara-f2", forHTTPHeaderField: "User-Agent")
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = timeout
+        cfg.timeoutIntervalForResource = timeout
+        cfg.waitsForConnectivity = false
+        cfg.httpMaximumConnectionsPerHost = 8
+        let session = URLSession(configuration: cfg)
         let sem = DispatchSemaphore(value: 0)
         var ok = false
         var script: String?
-        let task = URLSession.shared.dataTask(with: req) { data, response, error in
+        let task = session.dataTask(with: req) { data, response, error in
             defer { sem.signal() }
             if error != nil { return }
             if let http = response as? HTTPURLResponse {
@@ -689,7 +745,8 @@ final class RepoTweaksStore: ObservableObject {
             script = text
         }
         task.resume()
-        _ = sem.wait(timeout: .now() + timeout + 5)
+        _ = sem.wait(timeout: .now() + timeout + 2)
+        session.finishTasksAndInvalidate()
         return (ok, script)
     }
 

@@ -1714,11 +1714,22 @@ bool ch_r_read_cstring(uint64_t addr, char *out, size_t outLen)
 {
     if (!addr || !out || outLen < 2) return false;
     out[0] = '\0';
-    uint64_t len = r_dlsym_call(R_TIMEOUT, "strlen", addr, 0, 0, 0, 0, 0, 0, 0);
-    if (!r_last_call_ok() || len == 0 || len >= outLen) return false;
-    if (!ch_remote_read(addr, out, len)) return false;
-    out[len] = '\0';
-    return true;
+    size_t off = 0;
+    while (off + 1 < outLen) {
+        size_t chunk = outLen - 1 - off;
+        if (chunk > 64) chunk = 64;
+        // Never read across a page boundary in one remote read.
+        size_t pageLeft = 0x1000 - ((addr + off) & 0xfff);
+        if (chunk > pageLeft) chunk = pageLeft;
+        if (!ch_remote_read(addr + off, out + off, chunk)) {
+            out[off] = '\0';
+            return off > 0;
+        }
+        if (memchr(out + off, 0, chunk)) return true;
+        off += chunk;
+    }
+    out[outLen - 1] = '\0';
+    return false;
 }
 
 bool ch_r_object_class_name(uint64_t obj, char *out, size_t outLen)

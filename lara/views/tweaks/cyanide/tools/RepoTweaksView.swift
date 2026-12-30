@@ -209,6 +209,11 @@ struct RepoTweakDetailView: View {
                     if let note = store.compatibilityNote(tweak) {
                         LabeledContent("Compatibility", value: note)
                     }
+                    if let unsupported = tweak.unsupportedMessage, !unsupported.isEmpty {
+                        Text(unsupported)
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    }
                     LabeledContent("State", value: L(running ? "Running" : (installed ? "Installed" : "Not installed")))
                     if let message = store.statusMessage, !message.isEmpty, status == nil {
                         Text(L(message))
@@ -265,7 +270,7 @@ struct RepoTweakDetailView: View {
                                 if working { ProgressView() }
                             }
                         }
-                        .disabled(working || !store.sourcesEnabled)
+                        .disabled(working || !store.sourcesEnabled || tweak.unsupportedMessage != nil)
 
                         Button(role: .destructive) {
                             working = true
@@ -300,7 +305,7 @@ struct RepoTweakDetailView: View {
                                 if working { ProgressView() }
                             }
                         }
-                        .disabled(working || !store.sourcesEnabled || !mgr.rcready)
+                        .disabled(working || !store.sourcesEnabled || !mgr.rcready || tweak.unsupportedMessage != nil)
                     }
                 } header: {
                     HeaderLabel(text: "Actions", icon: "play.fill")
