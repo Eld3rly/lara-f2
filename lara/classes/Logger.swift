@@ -32,6 +32,7 @@ class Logger: ObservableObject {
     private var logfileurl: URL?
     private var logfilehandle: FileHandle?
     private let fileLock = NSLock()
+    private var crashsafe = false
     // Bound the in-memory display/log text. The full history stays in lara.log.
     private let memoryLineLimit = 4000
     private let mergedBlockLimit = 96_000
@@ -143,6 +144,12 @@ class Logger: ObservableObject {
         if memoryChars < 0 {
             memoryChars = logs.reduce(0) { $0 + $1.utf8.count }
         }
+    }
+
+    func setcrashsafe(_ on: Bool) {
+        fileLock.lock()
+        crashsafe = on
+        fileLock.unlock()
     }
 
     func log(_ message: String) {

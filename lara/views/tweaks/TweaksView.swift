@@ -60,6 +60,7 @@ struct TweaksView: View {
                 .disabled(!mgr.vfsready)
             NavigationLink("Fluidity", destination: FluidityTweakView(mgr: mgr))
                 .disabled(!mgr.rcready)
+            NavigationLink("Cylinder", destination: CylinderTweaksView(mgr: mgr))
         }.laraCardRow()
 
         Section(header: HeaderLabel(text: "Lock Screen", icon: "lock")) {
