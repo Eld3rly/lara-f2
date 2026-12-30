@@ -2287,7 +2287,11 @@ static int themer_collect_list_views(uint64_t listViewCls, uint64_t *lvs, int ca
             for (int i = 0; i < added; i++) {
                 bool dup = false;
                 for (int j = 0; j < n; j++) if (lvs[j] == more[i]) { dup = true; break; }
-                if (!dup) lvs[n++] = more[i];
+                if (dup) continue;
+                // The array snapshot is released below; hold our own reference
+                // so the list view cannot be deallocated while it is walked.
+                r_msg(more[i], r_sel("retain"), 0, 0, 0, 0);
+                lvs[n++] = more[i];
             }
             r_release(lists);
         }
@@ -2302,6 +2306,17 @@ static int themer_collect_list_views(uint64_t listViewCls, uint64_t *lvs, int ca
         }
     }
     return n;
+}
+
+static void themer_release_list_views(uint64_t *lvs, int n)
+{
+    if (!lvs || n <= 0) return;
+    uint64_t selRel = r_sel("release");
+    for (int i = 0; i < n; i++) {
+        if (!r_is_objc_ptr(lvs[i])) continue;
+        if (ch_remote_session_is_broken()) break;
+        r_msg(lvs[i], selRel, 0, 0, 0, 0);
+    }
 }
 
 static bool themer_repaint_cached_views_internal(bool force)
@@ -2343,6 +2358,7 @@ static bool themer_repaint_cached_views_internal(bool force)
                                                    rungHits, &misses, &skips,
                                                    force);
     }
+    themer_release_list_views(lvs, nlv);
 
     r_settle_us(prevSettle);
     uint64_t elapsedUS = themer_now_us() - startUS;
@@ -2402,6 +2418,7 @@ bool themer_repaint_dynamic_cached_views_in_session(void)
         applied += themer_repaint_dynamic_iconviews(lvs[i], iconViewCls,
                                                     rungHits, &misses);
     }
+    themer_release_list_views(lvs, nlv);
 
     uint64_t elapsed = (themer_now_us() - startUS) / 1000ULL;
     r_settle_us(prevSettle);
@@ -2455,6 +2472,7 @@ bool themer_repaint_visible_theme_views_in_session(void)
         applied += themer_iter_iconviews(lvs[i], activeData, iconViewCls,
                                          rungHits, &misses);
     }
+    themer_release_list_views(lvs, nlv);
 
     uint64_t elapsed = (themer_now_us() - startUS) / 1000ULL;
     r_settle_us(prevSettle);
@@ -2707,6 +2725,7 @@ static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *>
     }
 
     bool broken = ch_remote_session_is_broken();
+    themer_release_list_views(lvs, nlv);
     r_settle_us(prevSettle);
     uint64_t elapsedUS = themer_now_us() - startUS;
     printf("[THEMER] done lists=%d model=%d applied=%d misses=%d rungs={1:%d,2:%d,3:%d,4:%d} cache=%d elapsed=%llums settle=%uus broken=%d\n",
@@ -2907,6 +2926,7 @@ bool themer_stop_in_session(void)
                 if (viewErr) allCleared = false;
             }
         }
+        themer_release_list_views(lvs, nlv);
     }
     printf("[THEMER] stop clearedViews=%d viewsOk=%d\n", clearedViews, allCleared ? 1 : 0);
     fflush(stdout);

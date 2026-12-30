@@ -737,27 +737,88 @@ static uint64_t r_method_signature(uint64_t obj, uint64_t sel)
 {
     if (!r_is_objc_ptr(obj) || !sel) return 0;
 
-    uint64_t sigSel = r_sel("methodSignatureForSelector:");
-    uint64_t sig = r_msg_retained_return(obj, sigSel, sel, 0, 0, 0);
-    if (r_is_objc_ptr(sig)) return sig;
-
+    // Resolve the signature through the ObjC runtime first. r_msg_main is
+    // meant to keep UIKit objects on SpringBoard's main thread, but the old
+    // order sent -methodSignatureForSelector: to the object from lara's
+    // synthetic thread before marshaling. On iOS 27 that raced SpringBoard's
+    // main thread (and crashed / returned garbage for SBIconListView walks).
     uint64_t cls = r_call_stable(R_TIMEOUT, "object_getClass",
                                  obj, 0, 0, 0, 0, 0, 0, 0);
-    if (!r_is_objc_ptr(cls)) return 0;
+    if (r_is_objc_ptr(cls)) {
+        uint64_t method = r_call_stable(R_TIMEOUT, "class_getInstanceMethod",
+                                        cls, sel, 0, 0, 0, 0, 0, 0);
+        if (method) {
+            uint64_t types = r_call_stable(R_TIMEOUT, "method_getTypeEncoding",
+                                           method, 0, 0, 0, 0, 0, 0, 0);
+            uint64_t NSMethodSignature = r_is_objc_ptr(types)
+                ? r_class("NSMethodSignature") : 0;
+            if (r_is_objc_ptr(NSMethodSignature)) {
+                uint64_t sig = r_msg_retained_return(NSMethodSignature,
+                                                     r_sel("signatureWithObjCTypes:"),
+                                                     types, 0, 0, 0);
+                if (r_is_objc_ptr(sig)) return sig;
+            }
+        }
+    }
 
-    uint64_t method = r_call_stable(R_TIMEOUT, "class_getInstanceMethod",
-                                    cls, sel, 0, 0, 0, 0, 0, 0);
-    if (!method) return 0;
+    return r_msg_retained_return(obj, r_sel("methodSignatureForSelector:"),
+                                 sel, 0, 0, 0);
+}
 
-    uint64_t types = r_call_stable(R_TIMEOUT, "method_getTypeEncoding",
-                                   method, 0, 0, 0, 0, 0, 0, 0);
-    if (!types) return 0;
+// Cache class -> superclass and (class, target) -> kind verdicts so walking a
+// SpringBoard view tree costs one runtime RPC per unique class instead of
+// several per view.
+static pthread_mutex_t gKindCacheLock = PTHREAD_MUTEX_INITIALIZER;
+enum { R_KIND_CACHE_CAP = 256 };
+static struct { uint64_t cls; uint64_t superCls; uint64_t gen; } gSuperCache[R_KIND_CACHE_CAP];
+static struct { uint64_t cls; uint64_t target; uint64_t gen; bool result; } gKindCache[R_KIND_CACHE_CAP];
 
-    uint64_t NSMethodSignature = r_class("NSMethodSignature");
-    if (!r_is_objc_ptr(NSMethodSignature)) return 0;
-    return r_msg_retained_return(NSMethodSignature,
-                                 r_sel("signatureWithObjCTypes:"),
-                                 types, 0, 0, 0);
+static uint64_t r_cached_superclass(uint64_t cls, uint64_t gen)
+{
+    for (int i = 0; i < R_KIND_CACHE_CAP; i++) {
+        if (gSuperCache[i].cls == cls && gSuperCache[i].gen == gen)
+            return gSuperCache[i].superCls;
+    }
+    uint64_t sup = r_call_stable(R_TIMEOUT, "class_getSuperclass",
+                                 cls, 0, 0, 0, 0, 0, 0, 0);
+    static int next = 0;
+    int slot = next++ % R_KIND_CACHE_CAP;
+    gSuperCache[slot].cls = cls;
+    gSuperCache[slot].superCls = sup;
+    gSuperCache[slot].gen = gen;
+    return sup;
+}
+
+bool r_is_kind_of_class(uint64_t obj, uint64_t klass)
+{
+    if (!r_is_objc_ptr(obj) || !r_is_objc_ptr(klass)) return false;
+    uint64_t gen = remote_call_current_process_generation();
+    uint64_t objCls = r_call_stable(R_TIMEOUT, "object_getClass",
+                                    obj, 0, 0, 0, 0, 0, 0, 0);
+    if (!r_is_objc_ptr(objCls)) return false;
+    pthread_mutex_lock(&gKindCacheLock);
+    for (int i = 0; i < R_KIND_CACHE_CAP; i++) {
+        if (gKindCache[i].cls == objCls && gKindCache[i].target == klass &&
+            gKindCache[i].gen == gen) {
+            bool hit = gKindCache[i].result;
+            pthread_mutex_unlock(&gKindCacheLock);
+            return hit;
+        }
+    }
+    bool match = false;
+    uint64_t cls = objCls;
+    for (int depth = 0; r_is_objc_ptr(cls) && depth < 64; depth++) {
+        if (cls == klass) { match = true; break; }
+        cls = r_cached_superclass(cls, gen);
+    }
+    static int nextKind = 0;
+    int slot = nextKind++ % R_KIND_CACHE_CAP;
+    gKindCache[slot].cls = objCls;
+    gKindCache[slot].target = klass;
+    gKindCache[slot].gen = gen;
+    gKindCache[slot].result = match;
+    pthread_mutex_unlock(&gKindCacheLock);
+    return match;
 }
 
 static bool r_write_remote_arg(uint64_t remoteBuf, const void *arg, size_t argSize, size_t remoteSize)
@@ -1568,12 +1629,11 @@ int r_array_items_of_class(uint64_t array, uint64_t cls, uint64_t *out, int cap)
     uint64_t n = r_msg(array, r_sel("count"), 0, 0, 0, 0);
     if (n > 512) n = 512;
     uint64_t selObjAt = r_sel("objectAtIndex:");
-    uint64_t selKind  = r_sel("isKindOfClass:");
     int found = 0;
     for (uint64_t i = 0; i < n && found < cap; i++) {
         uint64_t v = r_msg(array, selObjAt, i, 0, 0, 0);
         if (!r_is_objc_ptr(v)) continue;
-        if (cls && !r_msg(v, selKind, cls, 0, 0, 0)) continue;
+        if (cls && !r_is_kind_of_class(v, cls)) continue;
         out[found++] = v;
     }
     return found;
