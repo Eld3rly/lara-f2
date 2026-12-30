@@ -57,6 +57,13 @@ hardening, device and tweak fixes, diagnostics, and release builds.
 - **Diagnostics & build quality**: signed-profile rejection reasons surfaced in logs/UI,
   permanent HomePreview Swift 6.2 type-check fix, APFS parent-namecache resolution,
   in-place VFS overwrite growth within a UBC page span, and safer profile/CI build scripts.
+  Build 2.2.0 also stops the logger from dropping our own `[terminus]`/`[libkrw]`/`(offs)`/
+  `[run]`/`[unblacklist]` lines when their error text contains `com.apple`,
+  `Error Domain=` or `NSError` fragments.
+- **Unblacklist on iOS 26/27**: root-owned `MobileIdentityData` access ladder
+  (`apfs_own`/`apfs_mod` with ownership/mode restore), legacy plist read/write, and `mis.db`
+  ban-table clearing (`banned_profile_uuids`, `banned_cdhashes`, `online_auth` flags +
+  WAL checkpoint).
 - **Larp-iOS customization & saved profile** (integrated by Eld3rly from Lumid-Off/Larp-iOS):
   live Gravity with shake/tilt, Home Screen Snow, Anime Clock, Dynamic Island Glow, status
   bar colors/clock formats, Icon Shapes, Saved Tweaks profile with two-phase respring-aware
@@ -115,7 +122,7 @@ runtime path.
 | iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) | **Verified** | Maintainer device; build 95 tested end-to-end. |
 | iPhone19,3 / arm64e.x1 / iPhone Duo | **Fork-tested, retest requested** | `CPU_SUBTYPE_ARM64E_X1` PAC detection, wide-VA IPC table handling, shared-cache slide translation, target-copy shared page for tagged heap pointers. |
 | iPad 9 (`iPad12,1`, A13) | **Fork-tested, retest requested** | Transient `kread64` retries and OTA launchd RemoteCall fallback/retry ported from `cool3401`. |
-| M1 iPad (`iPad13,4`, `24A446`) | **Fork-tested, retest requested** | Wide-VA pointer canonicalization (no top-byte tag reinjection), physical-aperture (`0xfffffd...`) normalization, 42-bit aperture checks, RemoteCall idle-thread selection and notification-driven iPadOS 27 lifecycle recovery ported from `Ammarrrrrrr` PR #286. Share a Device Report if anything fails. |
+| M1 iPads (iPad Pro M1 `iPad13,4`–`13,11`, iPad Air 5 `iPad13,16`–`13,17`) | **Fork-tested / retest requested** | Build 2.2.0 disables top-byte tag reinjection for all `iPad13,` wide-VA M1 models (the signed profile says `preserve_tag=true`, but M1 42-bit kernels carry no top-byte MTE tags; PAC nibbles corrupted Terminus pointers and caused `-16` after ANE transport ready). Includes physical-aperture (`0xfffffd...`) normalization, 42-bit aperture checks, RemoteCall idle-thread selection and notification-driven iPadOS 27 lifecycle recovery from `Ammarrrrrrr` PR #286. Tested on `iPad13,4 / 24A446`; `24B156` test builds shared, retest requested. |
 | Other iOS 27.0–27.2.1 devices | **Profile-driven** | The signed profile index covers all iPhone machine IDs present in iOS 27 releases (`iPhone12,x` through `iPhone19,x`) plus iPad families; see [docs/PROFILE_COVERAGE.md](docs/PROFILE_COVERAGE.md). Use Settings → Device Report when reporting issues. |
 
 ---
@@ -338,9 +345,14 @@ Third-party components retain their licenses under `lara/licenses/`: ChOma (MIT)
 - **3 App Bypass** needs `containermanagerd` RemoteCall access and the
   `com.apple.private.security.storage.AppBundles` entitlement; results depend on the active
   lifecycle session and are logged.
-- **Unblacklist** clears the legacy `MobileIdentityData` plists
-  (`Rejections.plist`, `AuthListBannedUpps.plist`, `AuthListBannedCdHashes.plist`). Newer iOS
-  versions may also keep bans in `mis.db`/OCSP caches, which this button does not clear.
+- **Unblacklist** clears legacy `MobileIdentityData` plists when they are regular files
+  (`Rejections.plist`, `AuthListBannedUpps.plist`, `AuthListBannedCdHashes.plist`) and, on
+  iOS 26+, clears local ban tables in `mis.db` (`banned_profile_uuids`, `banned_cdhashes`,
+  rejected `online_auth` rows) after elevating ownership with `apfs_own`/`apfs_mod` and
+  restoring it. It does **not** clear the OCSP cache (`ocspcache.sqlite3`) or bypass
+  Apple's server-side PPQ/revocation checks; reboot after patching so
+  `misagent`/`online-auth-agent`/`installd` reload the database. On iOS 27 the legacy plist
+  paths may exist as empty directories — these are skipped and logged.
 - **Some tweaks are experimental**: Gravity Lite, Cylinder live Lua animation, darkboard,
   and third-party Cyanide ports can behave differently between iOS builds. Always keep a
   recent backup and be ready to reboot after a panic.
