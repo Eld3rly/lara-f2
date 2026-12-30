@@ -158,9 +158,16 @@ final class laramgr: ObservableObject {
     var pendingTeardownWaitSeconds: Double = 3.0
     var respringInProgress: Bool = false
     @Published private(set) var backgroundSuspendInFlight = false
+    @Published private(set) var carrierResumeInFlight = false
     private let sceneResume = SceneResume()
     private var dsRunSignal: DispatchSemaphore?
-    var sceneTransitioning: Bool { backgroundSuspendInFlight || sceneResume.running }
+    var sceneTransitioning: Bool { backgroundSuspendInFlight || sceneResume.running || carrierResumeInFlight }
+
+    /// Serializes ANE cache scan/clean with lifecycle suspend/resume/teardown on
+    /// the same queue that owns ds_suspend_carrier/ds_resume_carrier/ds_fini.
+    func runANEExclusive(_ block: @escaping () -> Void) {
+        cleanupQueue.async(execute: block)
+    }
     
     static let shared = laramgr()
     static let fontpath = "/System/Library/Fonts/Core/SFUI.ttf"
@@ -470,6 +477,7 @@ final class laramgr: ObservableObject {
         }
         lifecycleTeardownInFlight = true
         sceneResume.invalidate()
+        carrierResumeInFlight = false
         bumpLifecycleGeneration()
         ch_remote_begin_drain()
         let hadDs = dsready || ds_is_ready()
@@ -500,6 +508,8 @@ final class laramgr: ObservableObject {
         print("[lifecycle] perform teardown begin reason=\(reason) hadDs=\(hadDs) hadRc=\(hadRc) proc=\(proc != nil) yt=\(yt != nil)")
         fflush(stdout)
         let sem = DispatchSemaphore(value: 0)
+        ane_cache_request_cancel()
+        carrierResumeInFlight = false
         cleanupQueue.async {
             print("[lifecycle] cleanupQueue: destroy remote call begin")
             fflush(stdout)
@@ -550,6 +560,8 @@ final class laramgr: ObservableObject {
         sceneResume.invalidate()
         bumpLifecycleGeneration()
         ch_remote_begin_drain()
+        ane_cache_request_cancel()
+        carrierResumeInFlight = false
         ds_request_cancel()
         if dsrunning, let signal = dsRunSignal {
             // ds_run may still be touching ANE/KRW state; wait briefly for it
@@ -612,6 +624,7 @@ final class laramgr: ObservableObject {
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
         backgroundSuspendInFlight = true
+        carrierResumeInFlight = false
         sceneResume.invalidate(suspended: dsready)
         bumpLifecycleGeneration()
         ch_remote_begin_drain()
@@ -631,6 +644,7 @@ final class laramgr: ObservableObject {
         print("[lifecycle] suspendForBackground begin hadRc=\(hadRc) proc=\(proc != nil) yt=\(yt != nil)")
         fflush(stdout)
         logmsg("lifecycle background: suspending RemoteCall/carrier (hadRc=\(hadRc)); exploit context preserved")
+        ane_cache_request_cancel()
         cleanupQueue.async { [weak self] in
             // Wait for any in-flight whole SpringBoard operation before
             // touching overlays, clearing session or destroying RemoteCall.
@@ -694,7 +708,9 @@ final class laramgr: ObservableObject {
         let generation = lifecycleGeneration
         let resumeStart = CFAbsoluteTimeGetCurrent()
         let started = sceneResume.start(on: cleanupQueue, operation: { ds_resume_carrier() }) { [weak self] result in
-            guard let self, self.lifecycleGeneration == generation, self.sceneIsActive,
+            guard let self else { return }
+            self.carrierResumeInFlight = false
+            guard self.lifecycleGeneration == generation, self.sceneIsActive,
                   self.dsready, !self.lifecycleTeardownInFlight, !self.backgroundSuspendInFlight else { return }
             self.objectWillChange.send()
             let resumeMs = (CFAbsoluteTimeGetCurrent() - resumeStart) * 1000.0
@@ -746,6 +762,7 @@ final class laramgr: ObservableObject {
         }
         if started {
             wasDsReadyBeforeLifecycle = false
+            carrierResumeInFlight = true
             objectWillChange.send()
             logmsg("lifecycle foreground: resuming on cleanup queue")
         }

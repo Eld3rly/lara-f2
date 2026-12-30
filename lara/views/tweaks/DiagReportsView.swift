@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 struct DiagReportsView: View {
@@ -61,6 +62,15 @@ struct DiagReportsView: View {
     }
 }
 
+final class ANEProgressModel: ObservableObject {
+    @Published var phase: String = ""
+    @Published var fraction: Double = -1
+    @Published var doneBytes: UInt64 = 0
+    @Published var totalBytes: UInt64 = 0
+    @Published var doneItems: UInt64 = 0
+    @Published var totalItems: UInt64 = 0
+}
+
 struct ANECacheView: View {
     @ObservedObject private var mgr = laramgr.shared
     @State private var stats = ane_cache_stats_t()
@@ -68,11 +78,23 @@ struct ANECacheView: View {
     @State private var cleaning = false
     @State private var status: String?
     @State private var showCleanConfirm = false
+    @StateObject private var progress = ANEProgressModel()
 
-    private var ready: Bool { mgr.dsready && mgr.sbxready }
+    private var ready: Bool {
+        mgr.dsready && mgr.sbxready &&
+        !mgr.dsrunning && !mgr.rcrunning && !mgr.vfsrunning && !mgr.sbxrunning &&
+        !mgr.appInBackground && !mgr.sceneTransitioning &&
+        !mgr.lifecycleTeardownInFlight
+    }
 
     private var cleanableBytes: UInt64 {
         stats.lara_clone_bytes + stats.lara_asset_bytes + stats.container_bytes
+    }
+
+    private var cleanableItems: UInt64 {
+        stats.lara_clone_files + stats.lara_clone_entries +
+        stats.lara_asset_files + stats.lara_asset_entries +
+        stats.container_files
     }
 
     var body: some View {
@@ -86,6 +108,37 @@ struct ANECacheView: View {
                     Text(status)
                         .font(.footnote)
                         .foregroundColor(.secondary)
+                }
+                if scanning || cleaning {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(progress.phase.isEmpty
+                                 ? (scanning ? "Scanning ANE cache" : "Cleaning lara ANE cache")
+                                 : progress.phase)
+                                .font(.footnote)
+                            Spacer()
+                            if progress.fraction >= 0 {
+                                Text("\(Int((min(max(progress.fraction, 0), 1) * 100).rounded()))%")
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        if progress.fraction >= 0 {
+                            ProgressView(value: min(max(progress.fraction, 0), 1))
+                        } else {
+                            ProgressView()
+                        }
+                        HStack {
+                            Text(cyFormatBytes(progress.doneBytes) +
+                                 (progress.totalBytes > 0 ? " / \(cyFormatBytes(progress.totalBytes))" : ""))
+                            Spacer()
+                            Text(fmtCount(progress.doneItems) +
+                                 (progress.totalItems > 0 ? " / \(fmtCount(progress.totalItems))" : " items"))
+                        }
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 2)
                 }
             }.laraCardRow()
 
@@ -167,20 +220,57 @@ struct ANECacheView: View {
         }
     }
 
+    private func fmtCount(_ v: UInt64) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        return f.string(from: NSNumber(value: v)) ?? "\(v)"
+    }
+
+    private func resetProgress(phase: String) {
+        progress.phase = phase
+        progress.fraction = 0
+        progress.doneBytes = 0
+        progress.totalBytes = 0
+        progress.doneItems = 0
+        progress.totalItems = 0
+    }
+
+    private func applyProgress(_ phase: UnsafePointer<CChar>?,
+                               _ fraction: Double,
+                               _ doneBytes: UInt64, _ totalBytes: UInt64,
+                               _ doneItems: UInt64, _ totalItems: UInt64) {
+        let p = phase.map { String(cString: $0) } ?? ""
+        DispatchQueue.main.async { [progress] in
+            progress.phase = p
+            progress.fraction = fraction
+            progress.doneBytes = doneBytes
+            progress.totalBytes = totalBytes
+            progress.doneItems = doneItems
+            progress.totalItems = totalItems
+        }
+    }
+
     private func scan() {
         guard ready, !scanning, !cleaning else { return }
         scanning = true
         status = "Scanning…"
-        DispatchQueue.global(qos: .userInitiated).async {
+        resetProgress(phase: "Indexing ANE cache")
+        ane_cache_clear_cancel()
+        mgr.runANEExclusive {
             var out = ane_cache_stats_t()
-            _ = ane_cache_scan(&out)
+            _ = ane_cache_scan_progress(&out) { phase, fraction, doneBytes, totalBytes, doneItems, totalItems in
+                applyProgress(phase, fraction, doneBytes, totalBytes, doneItems, totalItems)
+            }
             DispatchQueue.main.async {
                 stats = out
                 scanning = false
+                progress.fraction = 1.0
                 if out.ane_vfs_available == 0 {
                     status = mgr.dsready
-                        ? "Scanned app container only; ANE DataVault requires VFS namecache/kernel R/W."
+                        ? "Scanned app container only; ANE DataVault requires active kernel R/W."
                         : "Scanned app container only; run exploit for ANE DataVault."
+                } else if out.ane_scan_complete == 0 {
+                    status = "Scan cancelled or incomplete — see log."
                 } else {
                     status = "Scan complete."
                 }
@@ -192,19 +282,34 @@ struct ANECacheView: View {
         guard ready, !cleaning else { return }
         cleaning = true
         status = "Cleaning lara ANE cache…"
-        DispatchQueue.global(qos: .userInitiated).async {
+        let totalBytes = cleanableBytes
+        let totalItems = cleanableItems
+        resetProgress(phase: "Cleaning lara ANE cache")
+        progress.totalBytes = totalBytes
+        progress.totalItems = totalItems
+        ane_cache_clear_cancel()
+        mgr.runANEExclusive {
             var out = ane_cache_stats_t()
-            let rc = ane_cache_clean(&out)
+            let rc = ane_cache_clean_progress(&out, totalBytes, totalItems) { phase, fraction, doneBytes, tBytes, doneItems, tItems in
+                applyProgress(phase, fraction, doneBytes, tBytes, doneItems, tItems)
+            }
             var after = ane_cache_stats_t()
-            _ = ane_cache_scan(&after)
+            if rc == 0 {
+                progress.phase = "Refreshing ANE cache"
+                _ = ane_cache_scan_progress(&after) { phase, fraction, doneBytes, tBytes, doneItems, tItems in
+                    applyProgress(phase, fraction, doneBytes, tBytes, doneItems, tItems)
+                }
+            }
             DispatchQueue.main.async {
                 stats = after
                 cleaning = false
+                progress.fraction = 1.0
                 if rc != 0 {
                     status = "Cleanup failed: kernel R/W or VFS not ready."
+                } else if out.failed_items > 0 {
+                    status = "Clean finished with \(out.failed_items) failed item\(out.failed_items == 1 ? "" : "s") — see log."
                 } else {
-                    let fail = out.failed_items == 0 ? "" : ", failed \(out.failed_items) item\(out.failed_items == 1 ? "" : "s")"
-                    status = "Cleaned \(cyFormatBytes(out.cleaned_bytes)) (\(out.cleaned_items) items\(fail))."
+                    status = "Cleaned \(cyFormatBytes(out.cleaned_bytes)) (\(out.cleaned_items) items)."
                 }
             }
         }
