@@ -1328,7 +1328,6 @@ static bool themer_graft_icon_model(uint64_t icon, uint64_t image,
                                     bool *changedOut)
 {
     if (changedOut) *changedOut = false;
-    if (!themer_use_model_path()) return false;
     if (!r_is_objc_ptr(icon) || !r_is_objc_ptr(image) || !entry) return false;
 
     uint64_t currentClass = r_dlsym_call(R_TIMEOUT, "object_getClass",
@@ -2277,6 +2276,7 @@ static int themer_collect_list_views(uint64_t listViewCls, uint64_t *lvs, int ca
         else if (r_responds_main(root, "rootFolderView")) folder = r_msg2_main(root, "rootFolderView", 0, 0, 0, 0);
         else if (r_responds_main(root, "contentView")) folder = r_msg2_main(root, "contentView", 0, 0, 0, 0);
     }
+    int nWindows = n;
     if (r_is_objc_ptr(folder) && r_responds_main(folder, "iconListViews")) {
         uint64_t lists = r_msg2_main_retained(folder, "iconListViews");
         if (r_is_objc_ptr(lists)) {
@@ -2296,6 +2296,44 @@ static int themer_collect_list_views(uint64_t listViewCls, uint64_t *lvs, int ca
             r_release(lists);
         }
     }
+    int nFolderProperty = n;
+    // iOS 27: the folder's iconListViews property can return placeholder/empty
+    // page lists while the real list views live elsewhere in the folder view
+    // tree. Walk the controller's folder view directly as well.
+    if (r_is_objc_ptr(folder) && n < cap) {
+        uint64_t more[64];
+        int have = cap - n;
+        if (have > 64) have = 64;
+        int found = sb_collect_views_main(folder, listViewCls, more, have);
+        for (int i = 0; i < found; i++) {
+            bool dup = false;
+            for (int j = 0; j < n; j++) if (lvs[j] == more[i]) { dup = true; break; }
+            if (dup) continue;
+            r_msg(more[i], r_sel("retain"), 0, 0, 0, 0);
+            lvs[n++] = more[i];
+        }
+    }
+    int nFolderWalk = n;
+    if (r_is_objc_ptr(root) && r_responds_main(root, "view") && n < cap) {
+        uint64_t rv = r_msg2_main(root, "view", 0, 0, 0, 0);
+        if (r_is_objc_ptr(rv)) {
+            uint64_t more[64];
+            int have = cap - n;
+            if (have > 64) have = 64;
+            int found = sb_collect_views_main(rv, listViewCls, more, have);
+            for (int i = 0; i < found; i++) {
+                bool dup = false;
+                for (int j = 0; j < n; j++) if (lvs[j] == more[i]) { dup = true; break; }
+                if (dup) continue;
+                r_msg(more[i], r_sel("retain"), 0, 0, 0, 0);
+                lvs[n++] = more[i];
+            }
+        }
+    }
+    printf("[THEMER] collect lists windows=%d +iconListViews=%d +folderWalk=%d +rootViewWalk=%d total=%d\n",
+           nWindows, nFolderProperty - nWindows, nFolderWalk - nFolderProperty,
+           n - nFolderWalk, n);
+    fflush(stdout);
     if (r_is_objc_ptr(mgr) && r_responds_main(mgr, "dockListView") && n < cap) {
         uint64_t dock = r_msg2_main_retained(mgr, "dockListView");
         if (r_is_objc_ptr(dock)) {
@@ -2671,7 +2709,7 @@ static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *>
                themer_host_ios_major(),
                themer_needs_visible_push(NULL));
     }
-    if (themer_use_model_path()) themer_unthem_removed_bundles(previousData, imageDataByBundle);
+    themer_unthem_removed_bundles(previousData, imageDataByBundle);
     themer_reset_icon_bundle_cache();
 
     // Resolve the shared icon-image cache + appearances once so the model pass
@@ -2709,8 +2747,24 @@ static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *>
                    (unsigned long)kThemerBulkModelGraftCap);
         }
     } else {
-        printf("[THEMER] iOS 27 safe path: skipping model subclass + IconServices seed\n");
-        fflush(stdout);
+        // iOS 27: keep the overlay for visible views, and also graft the icon
+        // model (without IconServices seeding/shared-cache writes) so pages and
+        // icons that SpringBoard creates later (after leaving lara / page swipe)
+        // render themed without depending on the foreground view snapshot.
+        if (imageDataByBundle.count <= kThemerBulkModelGraftCap) {
+            printf("[THEMER] iOS 27 model pass start entries=%lu\n",
+                   (unsigned long)imageDataByBundle.count);
+            fflush(stdout);
+            modelGrafted = themer_graft_icon_models_for_theme(imageDataByBundle, 0, 0, 0, &misses);
+            printf("[THEMER] iOS 27 model pass done grafted=%d misses=%d\n",
+                   modelGrafted, misses);
+            fflush(stdout);
+        } else {
+            printf("[THEMER] iOS 27 model pass deferred for large theme entries=%lu cap=%lu\n",
+                   (unsigned long)imageDataByBundle.count,
+                   (unsigned long)kThemerBulkModelGraftCap);
+            fflush(stdout);
+        }
     }
     int applied = 0;
     for (int i = 0; i < nlv; i++) {
@@ -2935,6 +2989,14 @@ bool themer_stop_in_session(void)
         fflush(stdout);
         return false;
     }
+
+    int unthemed = 0;
+    for (int i = 0; i < gThemerCacheCount; i++) {
+        if (!gThemerCache[i].bundle[0]) continue;
+        if (themer_unthem_model_icon(gThemerCache[i].bundle)) unthemed++;
+    }
+    printf("[THEMER] stop unthemedModels=%d\n", unthemed);
+    fflush(stdout);
 
     int released = 0;
     int kept = 0;
