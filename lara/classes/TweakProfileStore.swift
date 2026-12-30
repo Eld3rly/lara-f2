@@ -351,6 +351,40 @@ final class TweakProfileStore: ObservableObject {
         docsURL.appendingPathComponent("CH_MaterialKit_Assets.car.backup")
     }
 
+    private var bundledHomeBarAssetsURL: URL? {
+        Bundle.main.url(forResource: "HomeBarAssets", withExtension: "car")
+    }
+
+    /// Ensures a restorable copy of MaterialKit Assets.car exists in Documents.
+    /// Falls back to the stock copy bundled with lara if VFS read fails.
+    func ensureHomeBarBackup(mgr: laramgr) -> Bool {
+        if fm.fileExists(atPath: homeBarBackupURL.path),
+           let sz = (try? fm.attributesOfItem(atPath: homeBarBackupURL.path)[.size] as? NSNumber)?.intValue,
+           sz > 0 {
+            return true
+        }
+        if let data = mgr.vfsread(path: Self.homeBarAssetsPath, maxSize: 32 * 1024 * 1024),
+           !data.isEmpty,
+           (try? data.write(to: homeBarBackupURL, options: .atomic)) != nil {
+            return true
+        }
+        if let bundled = bundledHomeBarAssetsURL,
+           let data = try? Data(contentsOf: bundled), !data.isEmpty,
+           (try? data.write(to: homeBarBackupURL, options: .atomic)) != nil {
+            laramgr.shared.logmsg("(ch) Hide Home Bar backup: using bundled stock Assets.car fallback")
+            return true
+        }
+        return false
+    }
+
+    /// Called by the Hide Home Bar screen after a successful manual apply so
+    /// the next one-tap does not re-run Phase 1 and respring again for the same
+    /// volatile item within the same boot.
+    func noteHideHomeBarAppliedThisBoot() {
+        let others = volatilePhase1Items.filter { $0.id != "hideHomeBar" }
+        if others.isEmpty { setPhase1AppliedThisBoot(true) }
+    }
+
     private var globalPrefsBackupURL: URL {
         docsURL.appendingPathComponent("SavedGlobalPrefs.plist")
     }
@@ -1118,10 +1152,9 @@ final class TweakProfileStore: ObservableObject {
                 if snapshot.hideHomeBarEnabled {
                     if mgr.vfsready {
                         guarded("hideHomeBar", "Hide Home Bar") {
-                            if !self.fm.fileExists(atPath: self.homeBarBackupURL.path),
-                               let data = mgr.vfsread(path: Self.homeBarAssetsPath, maxSize: 32 * 1024 * 1024),
-                               !data.isEmpty {
-                                try? data.write(to: self.homeBarBackupURL, options: .atomic)
+                            // Never zero the file without a restorable backup.
+                            guard self.ensureHomeBarBackup(mgr: mgr) else {
+                                return (.failed, "Backup failed; Assets.car was not zeroed")
                             }
                             let ok = mgr.vfszeropage(at: Self.homeBarAssetsPath, dumb: true)
                             if ok { needsRespring = true }
@@ -2056,9 +2089,8 @@ final class TweakProfileStore: ObservableObject {
                 }
             }
 
-            if mgr.vfsready, !self.fm.fileExists(atPath: self.homeBarBackupURL.path),
-               let data = mgr.vfsread(path: Self.homeBarAssetsPath, maxSize: 32 * 1024 * 1024), !data.isEmpty {
-                if (try? data.write(to: self.homeBarBackupURL, options: .atomic)) != nil {
+            if mgr.vfsready, !self.fm.fileExists(atPath: self.homeBarBackupURL.path) {
+                if self.ensureHomeBarBackup(mgr: mgr) {
                     created += 1; notes.append("Home Bar")
                 }
             }
@@ -2148,7 +2180,11 @@ final class TweakProfileStore: ObservableObject {
             return (res.ok, res.message, false, res.ok)
         case .homeBar:
             guard mgr.sbxready || mgr.vfsready else { return (false, "Needs VFS or SBX", false, false) }
-            guard let data = try? Data(contentsOf: homeBarBackupURL) else { return (false, "No backup found", false, false) }
+            var backupData = try? Data(contentsOf: homeBarBackupURL)
+            if backupData == nil || backupData?.isEmpty == true, let bundled = bundledHomeBarAssetsURL {
+                backupData = try? Data(contentsOf: bundled)
+            }
+            guard let data = backupData, !data.isEmpty else { return (false, "No backup found", false, false) }
             let res = mgr.lara_overwritefile(target: Self.homeBarAssetsPath, data: data)
             if res.ok { update { $0.hideHomeBarEnabled = false } }
             return (res.ok, res.ok ? "Assets.car restored" : res.message, res.ok, false)

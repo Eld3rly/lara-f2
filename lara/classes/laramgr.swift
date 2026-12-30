@@ -990,12 +990,18 @@ final class laramgr: ObservableObject {
     func vfsread(path: String, maxSize: Int = 512 * 1024) -> Data? {
         guard vfsready else { return nil }
         let fsz = vfs_filesize(path)
-        if fsz <= 0 { return nil }
-        let toRead = min(Int(fsz), maxSize)
-        var buf = [UInt8](repeating: 0, count: toRead)
-        let n = vfs_read(path, &buf, toRead, 0)
-        if n <= 0 { return nil }
-        return Data(buf.prefix(Int(n)))
+        if fsz > 0 {
+            let toRead = min(Int(fsz), maxSize)
+            var buf = [UInt8](repeating: 0, count: toRead)
+            let n = vfs_read(path, &buf, toRead, 0)
+            if n > 0 { return Data(buf.prefix(Int(n))) }
+        }
+        // Fallback for cases where the VFS size/read helpers fail (e.g. sealed
+        // system-volume files on iOS 27 after sandbox escape): read directly.
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)), !data.isEmpty {
+            return data.count > maxSize ? data.prefix(maxSize) : data
+        }
+        return nil
     }
     
     func vfswrite(path: String, data: Data) -> Bool {
