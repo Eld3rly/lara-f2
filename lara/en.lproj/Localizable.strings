@@ -874,3 +874,6 @@
 "Location Simulator" = "Location Simulator";
 "Axon Lite" = "Axon Lite";
 "CarPlay without Siri" = "CarPlay without Siri";
+"Saved tweaks are active" = "Saved tweaks are active";
+"Persisted · Survives Reboot" = "Persisted · Survives Reboot";
+"Applied once and kept across reboots; Reset All reverts these. No respring is needed on every boot." = "Applied once and kept across reboots; Reset All reverts these. No respring is needed on every boot.";

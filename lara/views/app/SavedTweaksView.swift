@@ -25,7 +25,7 @@ struct SavedTweaksSection: View {
     private var canRunPhase2: Bool { mgr.rcready || mgr.dsready }
 
     var body: some View {
-        let p1Count = store.phase1Items.count
+        let p1Count = store.reapplyPhase1Items.count
         let p2Count = store.phase2Items.count
         let twoPhase = store.needsTwoPhaseFlow
 
@@ -120,6 +120,10 @@ struct SavedTweaksSection: View {
                         }
                         .disabled(preparing || store.isRunning)
                     }
+                } else if store.activeCount > 0 {
+                    Label(L("Saved tweaks are active"), systemImage: "checkmark.circle")
+                        .font(.subheadline)
+                        .foregroundColor(.green)
                 } else {
                     Label(L("No saved tweaks to re-apply"), systemImage: "bookmark.slash")
                         .font(.subheadline)
@@ -213,7 +217,9 @@ struct SavedTweaksDetailView: View {
     private var canRunPhase2: Bool { mgr.rcready || mgr.dsready }
 
     var body: some View {
-        let p1 = store.phase1Items
+        let volatileP1 = store.volatilePhase1Items
+        let persistedP1 = store.persistentPhase1Items
+        let p1 = store.reapplyPhase1Items
         let p2 = store.phase2Items
         let backupCount = store.savedBackupCount
 
@@ -257,7 +263,7 @@ struct SavedTweaksDetailView: View {
                                 Label(LF("Phase 1: Files & Fonts (%d)", p1.count), systemImage: "1.circle.fill")
                                     .fontWeight(.semibold)
                                 Spacer()
-                                if store.phase1AppliedThisBoot {
+                                if !volatileP1.isEmpty && store.phase1AppliedThisBoot {
                                     Text(L("Done this boot"))
                                         .font(.caption2.weight(.semibold))
                                         .foregroundColor(.green)
@@ -309,7 +315,7 @@ struct SavedTweaksDetailView: View {
                 statusReadinessFooter
             }.laraCardRow()
 
-            if p1.isEmpty && p2.isEmpty {
+            if p1.isEmpty && p2.isEmpty && persistedP1.isEmpty {
                 Section {
                     VStack(spacing: 8) {
                         Image(systemName: "bookmark.slash")
@@ -326,15 +332,27 @@ struct SavedTweaksDetailView: View {
                     .padding(.vertical, 12)
                 }.laraCardRow()
             } else {
-                if !p1.isEmpty {
+                if !volatileP1.isEmpty {
                     Section {
-                        ForEach(p1) { item in
+                        ForEach(volatileP1) { item in
                             savedItemRow(item)
                         }
                     } header: {
                         HeaderLabel(text: "Phase 1 · Files & System (Respring)", icon: "1.circle")
                     } footer: {
                         Text(L("Apply these first, then respring so iOS loads the modified files and preferences."))
+                    }.laraCardRow()
+                }
+
+                if !persistedP1.isEmpty {
+                    Section {
+                        ForEach(persistedP1) { item in
+                            savedItemRow(item)
+                        }
+                    } header: {
+                        HeaderLabel(text: "Persisted · Survives Reboot", icon: "checkmark.seal")
+                    } footer: {
+                        Text(L("Applied once and kept across reboots; Reset All reverts these. No respring is needed on every boot."))
                     }.laraCardRow()
                 }
 

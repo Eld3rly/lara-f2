@@ -1455,3 +1455,6 @@
 "Location Simulator" = "Симулятор геолокации";
 "Axon Lite" = "Axon Lite";
 "CarPlay without Siri" = "CarPlay без Siri";
+"Saved tweaks are active" = "Сохранённые твики активны";
+"Persisted · Survives Reboot" = "Постоянные · Переживают перезагрузку";
+"Applied once and kept across reboots; Reset All reverts these. No respring is needed on every boot." = "Применяются один раз и сохраняются после перезагрузок; сбрасываются через Reset All. Respring при каждой загрузке не нужен.";

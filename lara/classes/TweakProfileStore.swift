@@ -239,6 +239,7 @@ final class TweakProfileStore: ObservableObject {
     private static let inFlightNameStorage = "larp.profile.inFlightName"
     private static let extraActiveIDsKey = "lara.savedTweaks.extraActiveIDs"
     private static let preferenceOverridesKey = "lara.savedTweaks.preferenceOverrides"
+    private static let persistentNeedsApplyKey = "larp.profile.persistentNeedsApply"
 
     static let systemColorPath = "/System/Library/PrivateFrameworks/CoreUI.framework/DesignLibrary-iOS.bundle/iOSRepositories/DarkStandard.car"
     static let homeBarAssetsPath = "/System/Library/PrivateFrameworks/MaterialKit.framework/Assets.car"
@@ -431,19 +432,52 @@ final class TweakProfileStore: ObservableObject {
         return boot > 0 && lastPhase1BootTime == boot
     }
 
+    /// Volatile VFS/SSV overwrites (cleared by reboot/panic): these need a
+    /// Phase 1 re-apply once per boot and a respring to take effect.
+    var volatilePhase1Items: [SavedTweakItem] {
+        activeSavedItems.filter { $0.tier == .vfs }
+    }
+
+    /// Persistent system-tier tweaks (OTA/Screen Time/Liquid Glass/prefs/etc.):
+    /// applied once, survive reboots. They are listed for visibility/reset but
+    /// do not trigger a respring on every boot.
+    var persistentPhase1Items: [SavedTweakItem] {
+        activeSavedItems.filter { $0.tier == .system }
+    }
+
+    private var persistentNeedsApply: Bool {
+        get { defaults.bool(forKey: Self.persistentNeedsApplyKey) }
+        set { defaults.set(newValue, forKey: Self.persistentNeedsApplyKey) }
+    }
+
+    /// Items that Phase 1 would actually apply right now: volatile VFS items
+    /// not yet applied this boot, plus persistent items only after an explicit
+    /// profile import (normal UI actions apply them immediately).
+    var reapplyPhase1Items: [SavedTweakItem] {
+        var items: [SavedTweakItem] = []
+        if !phase1AppliedThisBoot {
+            items.append(contentsOf: volatilePhase1Items)
+        }
+        if persistentNeedsApply {
+            items.append(contentsOf: persistentPhase1Items)
+        }
+        return items
+    }
+
+    public var hasPersistentPendingApply: Bool {
+        persistentNeedsApply && !persistentPhase1Items.isEmpty
+    }
+
     var needsTwoPhaseFlow: Bool {
-        !phase1Items.isEmpty && !phase2Items.isEmpty
+        !phase2Items.isEmpty && (!volatilePhase1Items.isEmpty || hasPersistentPendingApply)
     }
 
     var nextRecommendedPhase: ReapplyPhase? {
-        if !phase1Items.isEmpty && !phase1AppliedThisBoot {
+        if !reapplyPhase1Items.isEmpty {
             return .preRespring
         }
         if !phase2Items.isEmpty {
             return .live
-        }
-        if !phase1Items.isEmpty {
-            return .preRespring
         }
         return nil
     }
@@ -462,15 +496,14 @@ final class TweakProfileStore: ObservableObject {
     }
 
     private static func phase1Signature(_ p: TweakProfile) -> [String] {
+        // Only volatile VFS/SSV fields reset the per-boot Phase 1 marker.
+        // Persistent system-tier fields survive reboots and are applied by
+        // their own screens, so changing them must not force a respring or a
+        // VFS re-apply on the next one-tap.
         [
             "\(p.hideHomeBarEnabled)",
             p.appliedFonts.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" }.joined(separator: ";"),
-            p.systemColorOverrides.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" }.joined(separator: ";"),
-            p.liquidGlassKeys.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" }.joined(separator: ";"),
-            "\(p.showHiddenIconsEnabled)",
-            "\(p.lockScreenDurationEnabled)",
-            "\(p.callRecordingSilenced)",
-            "\(p.watchPairingOverrideEnabled)"
+            p.systemColorOverrides.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value)" }.joined(separator: ";")
         ]
     }
 
@@ -607,6 +640,10 @@ final class TweakProfileStore: ObservableObject {
         extraSavedMeta(id)?.title ?? id
     }
 
+    private func setPersistentNeedsApply(_ value: Bool) {
+        persistentNeedsApply = value
+    }
+
     private func extraTitleForID(_ id: String) -> String {
         extraSavedMeta(id)?.title ?? id
     }
@@ -641,14 +678,14 @@ final class TweakProfileStore: ObservableObject {
             }
         }
         defaults.set(records, forKey: Self.preferenceOverridesKey)
-        notifyExternalDefaultsChanged(phase1Changed: true)
+        notifyExternalDefaultsChanged(phase1Changed: false)
     }
 
     private func removeSavedPreferenceRecord(id: String) {
         var records = savedPreferenceRecords
         records.removeValue(forKey: id)
         defaults.set(records, forKey: Self.preferenceOverridesKey)
-        notifyExternalDefaultsChanged(phase1Changed: true)
+        notifyExternalDefaultsChanged(phase1Changed: false)
     }
 
     func clearSavedPreferenceOverrides(domains: Set<String>) {
@@ -659,7 +696,7 @@ final class TweakProfileStore: ObservableObject {
             }
         }
         defaults.set(records, forKey: Self.preferenceOverridesKey)
-        notifyExternalDefaultsChanged(phase1Changed: true)
+        notifyExternalDefaultsChanged(phase1Changed: false)
     }
 
     // MARK: - Derived External States
@@ -748,13 +785,13 @@ final class TweakProfileStore: ObservableObject {
         if defaults.bool(forKey: "lara.ota.disabled") {
             items.append(SavedTweakItem(id: "otaDisabled", title: "OTA Updates Blocked", subtitle: "launchd disabled.plist", tier: .system) { [weak self] in
                 self?.defaults.set(false, forKey: "lara.ota.disabled")
-                self?.notifyExternalDefaultsChanged(phase1Changed: true)
+                self?.notifyExternalDefaultsChanged(phase1Changed: false)
             })
         }
         if defaults.bool(forKey: "lara.screentime.disabled") {
             items.append(SavedTweakItem(id: "screenTimeDisabled", title: "Screen Time Disabled", subtitle: "launchd disabled.plist", tier: .system) { [weak self] in
                 self?.defaults.set(false, forKey: "lara.screentime.disabled")
-                self?.notifyExternalDefaultsChanged(phase1Changed: true)
+                self?.notifyExternalDefaultsChanged(phase1Changed: false)
             })
         }
         if p.callRecordingSilenced {
@@ -986,6 +1023,7 @@ final class TweakProfileStore: ObservableObject {
         let pcLevel = powercuffLevel
         let prefRecords = savedPreferenceRecords
         let extraIDs = extraActiveIDs
+        let applyPersistentPhase1 = persistentNeedsApply
         let hasLivePhase = !phase2Items.isEmpty
         let generation = mgr.lifecycleGeneration
         let canUseRC = mgr.rcready && !mgr.appInBackground && !mgr.lifecycleTeardownInFlight
@@ -1000,14 +1038,16 @@ final class TweakProfileStore: ObservableObject {
             if snapshot.hideHomeBarEnabled { stepCount += 1 }
             stepCount += snapshot.appliedFonts.count
             if !snapshot.systemColorOverrides.isEmpty { stepCount += 1 }
-            if !snapshot.liquidGlassKeys.isEmpty { stepCount += 1 }
-            if snapshot.showHiddenIconsEnabled { stepCount += 1 }
-            if snapshot.lockScreenDurationEnabled { stepCount += 1 }
-            if otaDisabled { stepCount += 1 }
-            if stDisabled { stepCount += 1 }
-            if snapshot.callRecordingSilenced { stepCount += 1 }
-            if snapshot.watchPairingOverrideEnabled { stepCount += 1 }
-            if !prefRecords.isEmpty { stepCount += 1 }
+            if applyPersistentPhase1 {
+                if !snapshot.liquidGlassKeys.isEmpty { stepCount += 1 }
+                if snapshot.showHiddenIconsEnabled { stepCount += 1 }
+                if snapshot.lockScreenDurationEnabled { stepCount += 1 }
+                if otaDisabled { stepCount += 1 }
+                if stDisabled { stepCount += 1 }
+                if snapshot.callRecordingSilenced { stepCount += 1 }
+                if snapshot.watchPairingOverrideEnabled { stepCount += 1 }
+                if !prefRecords.isEmpty { stepCount += 1 }
+            }
         } else {
             let rcFlags: [Bool] = [
                 snapshot.snowEnabled, snapshot.animeClockEnabled, snapshot.gravityShakeEnabled,
@@ -1131,6 +1171,9 @@ final class TweakProfileStore: ObservableObject {
                 }
 
                 // ---- Phase 1, Tier B: Persistent /var Tweaks ----
+                // Applied once and kept across reboots; only run this tier
+                // when a profile import explicitly requested it.
+                if applyPersistentPhase1 {
                 if !snapshot.liquidGlassKeys.isEmpty {
                     if mgr.sbxready || mgr.vfsready {
                         guarded("liquidGlass", "Liquid Glass") {
@@ -1261,10 +1304,14 @@ final class TweakProfileStore: ObservableObject {
                         report("System Preferences", .skipped, "Needs VFS or SBX")
                     }
                 }
+                } // applyPersistentPhase1
 
                 let appliedCount = results.filter { $0.status == .applied }.count
                 if appliedCount > 0 {
                     self.setPhase1AppliedThisBoot(true)
+                }
+                if applyPersistentPhase1 && (mgr.sbxready || mgr.vfsready) {
+                    self.setPersistentNeedsApply(false)
                 }
             } else {
                 // ---- Phase 2, Tier C: Live SpringBoard / RemoteCall Tweaks ----
@@ -2218,6 +2265,7 @@ final class TweakProfileStore: ObservableObject {
             profile = bundle.profile
             saveLocked(bundle.profile)
             setPhase1AppliedThisBoot(false)
+            setPersistentNeedsApply(true)
             clearInFlight()
             return .success(activeCount)
         } catch {
@@ -2329,6 +2377,7 @@ final class TweakProfileStore: ObservableObject {
         resetDirtyZeroSelection()
         defaults.removeObject(forKey: Self.extraActiveIDsKey)
         defaults.removeObject(forKey: Self.preferenceOverridesKey)
+        defaults.removeObject(forKey: Self.persistentNeedsApplyKey)
         defaults.set(false, forKey: "SnowBoardLiteEnabled")
         defaults.set(false, forKey: "LiveWPEnabled")
         defaults.set("off", forKey: "cy.powercuff.level")
