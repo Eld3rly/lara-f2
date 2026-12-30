@@ -55,7 +55,7 @@ struct CylinderSpringBoardView: View {
             }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Live Home Screen", icon: "sparkles"),
-                    footer: Text("Apply runs the selected effects here against your real home screen layout and hands SpringBoard the result as ordinary animations, which its own page scroll then drives. It connects first if lara is not connected. Apply again after changing the speed, moving icons, adding or removing pages, rotating the device, or a respring. On an iPhone Duo one Apply covers both the outer and the inner home screen. With Randomize on, each Apply picks a random selected effect for every page, so swiping to another page shows a different effect; Apply again to reshuffle. Home screen pages only: folders, the Dock, Today View and App Library are left alone.")) {
+                    footer: Text(L("Home screen pages only. Apply again after changing effects, speed or layout, or after a respring."))) {
                 CylinderReapplyRow(mgr: mgr, title: "Apply to Home Screen",
                                    enabled: !running && prefs.enabled && !selectedEffects.isEmpty)
 
@@ -88,8 +88,7 @@ struct CylinderSpringBoardView: View {
                 }
             }.laraCardRow()
 
-            Section(header: HeaderLabel(text: "RemoteCall Actions", icon: "wrench.and.screwdriver"),
-                    footer: Text("Probe inspects the Objective-C runtime in SpringBoard via lara's RemoteCall. The visibility hook substitutes SBFolderView.iconVisibilityHandling with NSObject.isProxy's IMP (returns 0 / SBIconVisibilityHandlingNone) and is journaled per SpringBoard session for restore. It is a supporting Cylinder hook only and does not animate icons by itself; on iOS 27 that value hides the pages that are off screen, so Apply to Home Screen removes it and uses SpringBoard's own setting instead. The prefs export writes the classic com.ryannair05.cylinder.plist via lara's file-write primitives for an in-SpringBoard Cylinder runtime.")) {
+            Section(header: HeaderLabel(text: "RemoteCall Actions", icon: "wrench.and.screwdriver")) {
                 Button {
                     probeHooks()
                 } label: {
@@ -134,19 +133,18 @@ struct CylinderSpringBoardView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             if !status.isEmpty {
                 Section {
                     Text(status)
                         .font(.footnote)
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
 
             if !probes.isEmpty {
-                Section(header: HeaderLabel(text: "Hook Point Probe", icon: "list.bullet.rectangle"),
-                        footer: Text(probeSummary)) {
+                Section(header: HeaderLabel(text: "Hook Point Probe", icon: "list.bullet.rectangle")) {
                     ForEach(probes) { probe in
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: probe.methodFound ? "checkmark.circle.fill" :
@@ -162,14 +160,7 @@ struct CylinderSpringBoardView: View {
                             }
                         }
                     }
-                }
-            }
-
-            Section(header: HeaderLabel(text: "How Live Works", icon: "info.circle"),
-                    footer: Text("Checked with all bundled effects in the iOS 27.2 simulator, and on an iPhone Duo with iOS 27.2.1. Effects that depend on how fast you swipe, or that keep state between frames, play back as recorded for a steady swipe.")) {
-                Text("Cylinder's tweak runs Lua inside SpringBoard on every scroll frame, which needs injected code. lara has no way to load code into SpringBoard, so the scripts run here instead: once per sampled swipe position, for every page and icon of your layout. The results become keyframe animations, which SpringBoard unarchives like any other. A timer made only of existing SpringBoard objects then sets each page's animation time from the scroll position, so the animation follows your finger and stops when the page settles.")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
+                }.laraCardRow()
             }
 
             if !log.isEmpty {
@@ -177,7 +168,7 @@ struct CylinderSpringBoardView: View {
                     Text(log)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("SpringBoard Apply & Hooks")

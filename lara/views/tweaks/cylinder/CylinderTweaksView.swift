@@ -20,7 +20,7 @@ struct CylinderTweaksView: View {
         NavigationStack {
             List {
                 Section(header: HeaderLabel(text: "Cylinder", icon: "circle.dashed"),
-                        footer: Text("Cylinder-Reborn feature port: Lua-driven icon page-swipe effects. Enabled/randomize/effect/formula settings mirror com.ryannair05.cylinder; Randomize gives each page its own random selected effect on Apply.")) {
+                        footer: Text(L("Randomize gives each page its own random selected effect on Apply."))) {
                     Toggle(L("Enable Cylinder"), isOn: $prefs.enabled)
                     Toggle(L("Randomize Effects"), isOn: $prefs.randomized)
                         .disabled(!prefs.enabled)
@@ -36,12 +36,12 @@ struct CylinderTweaksView: View {
                         .foregroundColor(.secondary)
                 }.laraCardRow()
 
-                Section(footer: Text(L("Runs the exploit and connects to SpringBoard first if needed. Use it after changing effects or speed, or after a restart."))) {
+                Section(footer: Text(L("Connects to SpringBoard first if needed. Use after changing effects or speed, or after a restart."))) {
                     CylinderReapplyRow(mgr: mgr, enabled: prefs.enabled && !prefs.selected.isEmpty)
                 }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "Page Turn Speed", icon: "speedometer"),
-                        footer: Text(L("How fast a page settles after you let go. While your finger is down the effect follows it, so that part does not change. Reapply to use a new speed."))) {
+                        footer: Text(L("How fast a page settles after you let go. Reapply to use a new speed."))) {
                     HStack {
                         Slider(value: $prefs.turnSpeed, in: 0.5...3, step: 0.25)
                         Text(String(format: "%.2f×", prefs.turnSpeed))
@@ -60,7 +60,7 @@ struct CylinderTweaksView: View {
                 }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "SpringBoard", icon: "square.stack.3d.up"),
-                        footer: Text("Apply to Home Screen lives here. lara cannot inject code into SpringBoard, so effects are run in lara for your layout and handed over as animations that follow the page scroll. Apply again after changing the layout or a respring.")) {
+                        footer: Text(L("Apply to Home Screen lives here. Apply again after changing layout or after a respring."))) {
                     NavigationLink("SpringBoard Apply & Hooks", destination: CylinderSpringBoardView(mgr: mgr, prefs: prefs, catalog: catalog))
                 }.laraCardRow()
 

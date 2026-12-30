@@ -73,7 +73,7 @@ struct CylinderReapplySection: View {
                 Section(header: HeaderLabel(text: "Cylinder", icon: "circle.dashed"),
                         footer: Text(L("Runs the exploit, connects to SpringBoard and applies your saved effects. Use it after a restart or respring."))) {
                     CylinderReapplyRow(mgr: mgr)
-                }
+                }.laraCardRow()
             }
         }
         .onAppear {
