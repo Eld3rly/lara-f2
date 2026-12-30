@@ -60,6 +60,16 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   Build 2.2.0 also stops the logger from dropping our own `[terminus]`/`[libkrw]`/`(offs)`/
   `[run]`/`[unblacklist]` lines when their error text contains `com.apple`,
   `Error Domain=` or `NSError` fragments.
+- **ANE cache cleanup / storage growth fix (2.2.1)**: earlier lara-f2 and fork builds
+  (including Better lara-f2 before build 147) generated a new compiler-clone package and
+  compile key for every ANE model load. `aned`/`ANECompilerService` kept those compiled
+  clone dirs under `Library/Caches/com.apple.aned/clones` and per-bundle
+  `ModelAssetsCache` garbage in the protected DataVault, so System Data could grow by tens
+  of GB. Fixed in build 147+ (four fixed package slots per architecture/operation, no
+  retain-without-source-URL, container cleanup) and in 2.2.1 you can scan/clean old
+  leftovers from **Tweaks → System → ANE Cache** (`Scan ANE Cache` → `Clean Lara ANE Cache`,
+  live % + done/total, lara-owned entries only). iOS also reclaims old purgeable entries
+  by itself after roughly 4–5 hours; manual cleanup is immediate and optional.
 - **Unblacklist on iOS 26/27**: root-owned `MobileIdentityData` access ladder
   (`apfs_own`/`apfs_mod` with ownership/mode restore), legacy plist read/write, and `mis.db`
   ban-table clearing (`banned_profile_uuids`, `banned_cdhashes`, `online_auth` flags +
@@ -76,7 +86,7 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   section blocks across all screens (opaque Files), and universal Saved Tweaks tracking
   for Larp effects, preference-domain tweaks, Liquid Glass, Fluidity and Cyanide tweaks.
 
-**Verified locally on:** iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`).
+**Verified locally on:** iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) — exploit, System/sandbox, RemoteCall, ANE cache scan/clean and lifecycle resume.
 
 ---
 
@@ -122,7 +132,7 @@ runtime path.
 | iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) | **Verified** | Maintainer device; build 95 tested end-to-end. |
 | iPhone19,3 / arm64e.x1 / iPhone Duo | **Fork-tested, retest requested** | `CPU_SUBTYPE_ARM64E_X1` PAC detection, wide-VA IPC table handling, shared-cache slide translation, target-copy shared page for tagged heap pointers. |
 | iPad 9 (`iPad12,1`, A13) | **Fork-tested, retest requested** | Transient `kread64` retries and OTA launchd RemoteCall fallback/retry ported from `cool3401`. |
-| M1 iPads (iPad Pro M1 `iPad13,4`–`13,11`, iPad Air 5 `iPad13,16`–`13,17`) | **Fork-tested / retest requested** | Build 2.2.0 disables top-byte tag reinjection for all `iPad13,` wide-VA M1 models (the signed profile says `preserve_tag=true`, but M1 42-bit kernels carry no top-byte MTE tags; PAC nibbles corrupted Terminus pointers and caused `-16` after ANE transport ready). Includes physical-aperture (`0xfffffd...`) normalization, 42-bit aperture checks, RemoteCall idle-thread selection and notification-driven iPadOS 27 lifecycle recovery from `Ammarrrrrrr` PR #286. Tested on `iPad13,4 / 24A446`; `24B156` test builds shared, retest requested. |
+| iPads (`iPad13,` M1 and `iPad16,10` M4, plus all other iPad models) | **Fork-tested / retest requested** | Build 2.2.0 disabled top-byte tag reinjection for `iPad13,*` M1 wide-VA models; build 2.2.1 (build 145+) extends that to **all iPad models** after an `iPad16,10 / 24A437` kernel data abort on a non-canonical `0xf5fffe...` pointer (Apple Silicon iPad 42-bit kernels carry no top-byte MTE tags; 39-bit iPads already have `preserve_tag=false`). `LARA_WIDE_PRESERVE_TAG=1/0` overrides. Also includes H13 compiler-clone fallback when a profile leaves `clone_architecture=null` (fixes aned code 57 / underlying `0x17` on M1 iPad `24B156`), physical-aperture normalization, 42-bit aperture checks, RemoteCall idle-thread selection and notification-driven iPadOS 27 lifecycle recovery from `Ammarrrrrrr` PR #286. |
 | Other iOS 27.0–27.2.1 devices | **Profile-driven** | The signed profile index covers all iPhone machine IDs present in iOS 27 releases (`iPhone12,x` through `iPhone19,x`) plus iPad families; see [docs/PROFILE_COVERAGE.md](docs/PROFILE_COVERAGE.md). Use Settings → Device Report when reporting issues. |
 
 ---
