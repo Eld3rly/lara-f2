@@ -3,9 +3,13 @@
   <h1>Better lara-f2</h1>
   <p><b>Profile-driven ANE F2 plane-ID kernel R/W customization toolbox for iOS 27.</b><br>
   Maintained by <a href="https://github.com/Eld3rly">Eld3rly</a></p>
+  <p><b>Latest Release</b> —
+    <a href="https://github.com/Eld3rly/lara-f2/releases/latest/download/lara-f2.ipa"><code>lara-f2.ipa</code></a> ·
+    <a href="https://github.com/Eld3rly/lara-f2/releases/latest/download/lara-f2.ipa.sha256"><code>lara-f2.ipa.sha256</code></a> ·
+    <a href="https://github.com/Eld3rly/lara-f2/releases">All releases</a> ·
+    <a href="https://github.com/Eld3rly/lara-f2/issues">Issues</a>
+  </p>
   <p>
-    <a href="https://github.com/Eld3rly/lara-f2/releases">Releases</a> •
-    <a href="https://github.com/Eld3rly/lara-f2/issues">Issues</a> •
     <a href="https://github.com/Eld3rly/lara-f2">Source</a> •
     <a href="#build-from-source">Build</a> •
     <a href="#credits--licenses">Credits</a>
@@ -73,9 +77,11 @@ hardening, device and tweak fixes, diagnostics, and release builds.
 
 All IPA builds for this fork are published on the **fork's Releases page**:
 
-> **https://github.com/Eld3rly/lara-f2/releases**
+- **Latest IPA:** https://github.com/Eld3rly/lara-f2/releases/latest/download/lara-f2.ipa
+- **Latest SHA-256:** https://github.com/Eld3rly/lara-f2/releases/latest/download/lara-f2.ipa.sha256
+- **All releases:** https://github.com/Eld3rly/lara-f2/releases
 
-1. Open the Releases page and download the latest `lara-f2-*.ipa` (and its `.sha256`).
+1. Download the latest `lara-f2.ipa` (and `lara-f2.ipa.sha256`) from the links above.
 2. Verify the checksum.
 3. Re-sign with your own Apple ID / development team if your device requires it.
 4. Install with your sideloading tool of choice (Feather, AltStore/SideStore, Xcode,
