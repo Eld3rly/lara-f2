@@ -48,6 +48,10 @@ struct CyanideToolsView: View {
                 NavigationLink(destination: SystemInfoView()) {
                     Label("System Info", systemImage: "info.circle.fill")
                 }
+                NavigationLink(destination: TaskManagerView()) {
+                    Label("Task Manager", systemImage: "list.bullet.rectangle.portrait")
+                }
+                .disabled(!mgr.dsready)
                 NavigationLink(destination: PlistEditorHomeView()) {
                     Label("Plist Editor", systemImage: "list.bullet.indent")
                 }

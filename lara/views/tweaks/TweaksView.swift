@@ -104,6 +104,8 @@ struct TweaksView: View {
                 .disabled(!mgr.sbxready && !mgr.vfsready)
             NavigationLink(L("Flag Flipper"), destination: FeatureFlagsView(mgr: mgr))
                 .disabled(!mgr.sbxready && !mgr.vfsready)
+            NavigationLink("Task Manager", destination: TaskManagerView())
+                .disabled(!mgr.dsready)
             NavigationLink("VarClean", destination: VarCleanView())
                 .disabled(!mgr.sbxready)
             NavigationLink("Diagnostic Reports", destination: DiagReportsView())
