@@ -40,6 +40,12 @@ struct CreditsView: View {
                     LinkCreditCell(name: "ossieandco", description: "arm64e.x1 support, shared-page target copy and RemoteCall thread-exit safety", url: "https://github.com/ossieandco") {
                         LinkCreditIcon(url: "https://github.com/ossieandco.png")
                     }
+                    LinkCreditCell(name: "Ammarrrrrrr", description: "M1 iPad (iPad13,4 / iPadOS 27.0.1 24A446) port: wide-VA pointer canonicalization, aperture normalization, RemoteCall and lifecycle recovery", url: "https://github.com/Ammarrrrrrr") {
+                        LinkCreditIcon(url: "https://github.com/Ammarrrrrrr.png")
+                    }
+                    LinkCreditCell(name: "Chromitsune", description: "iOS 26/27 offsets defaults and iPhone18,3 / 24B156 p_comm offset correction", url: "https://github.com/Chromitsune") {
+                        LinkCreditIcon(url: "https://github.com/Chromitsune.png")
+                    }
                     LinkCreditCell(name: "Furiri443", description: "A14/39-bit clone rotation, PTOV cache, VFS growth and multi-session log history", url: "https://github.com/Furiri443") {
                         LinkCreditIcon(url: "https://github.com/Furiri443.png")
                     }

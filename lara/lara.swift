@@ -17,6 +17,77 @@ enum taboptions {
 var weonadebugbuild_pjbweouttahereexclamationmark: Bool = false
 var gAutorunMode: Bool = false
 
+// MARK: - App lifecycle coordination
+//
+// iPadOS 27 (24A446) finding: SwiftUI's `@Environment(\.scenePhase)` can stop
+// delivering `.active` after lock/multitasking cycles, so stdout capture and
+// RemoteCall recovery never ran. Drive the same handlers from UIApplication
+// notifications as well and dedupe both sources.
+enum LaraLifecycleEvent: Int { case inactive = 0, background = 1, active = 2 }
+
+private var gLaraLastLifecycleRaw: Int = -1
+private let gLaraLifecycleLock = NSLock()
+
+private func laraLifecycleDedupe(_ e: LaraLifecycleEvent, force: Bool) -> Bool {
+    gLaraLifecycleLock.lock(); defer { gLaraLifecycleLock.unlock() }
+    if !force, gLaraLastLifecycleRaw == e.rawValue { return false }
+    gLaraLastLifecycleRaw = e.rawValue
+    return true
+}
+
+private func laraLifecycleSkipCapture() -> Bool {
+    CommandLine.arguments.contains("-lifetest")
+        || CommandLine.arguments.contains("-sysinit")
+        || CommandLine.arguments.contains("-sigtermtest")
+}
+
+func laraHandleLifecycle(_ e: LaraLifecycleEvent, force: Bool = false) {
+    guard laraLifecycleDedupe(e, force: force) else { return }
+    let mgr = laramgr.shared
+    switch e {
+    case .inactive:
+        print("[lifecycle] scene inactive: suspending RemoteCall/carrier")
+        fflush(stdout)
+        laraHandleBackgroundSuspend("inactive")
+
+    case .background:
+        print("[lifecycle] scene background")
+        fflush(stdout)
+        laraHandleBackgroundSuspend("background")
+        if !laraLifecycleSkipCapture() { globallogger.stopcapture() }
+
+    case .active:
+        // Restore capture FIRST so nothing logged below is lost.
+        if !laraLifecycleSkipCapture() { globallogger.capture() }
+        print("[lifecycle] scene active")
+        fflush(stdout)
+        IconThemeManager.shared.startPendingFixupIfPossible()
+        mgr.handleSceneBecameActive()
+    }
+}
+
+func laraHandleBackgroundSuspend(_ reason: String) {
+    let mgr = laramgr.shared
+    print("[lifecycle] handlebg start reason=\(reason) dsrunning=\(mgr.dsrunning) dsready=\(mgr.dsready) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
+    fflush(stdout)
+    var bgTask = UIBackgroundTaskIdentifier.invalid
+    bgTask = UIApplication.shared.beginBackgroundTask(
+        withName: "lara-lifecycle-suspend", expirationHandler: {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        })
+    mgr.suspendForBackground {
+        if bgTask != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTask)
+            bgTask = .invalid
+        }
+    }
+    print("[lifecycle] handlebg returned")
+    fflush(stdout)
+}
+
 @main
 struct lara: App {
     @StateObject private var mgr = laramgr.shared
@@ -44,6 +115,19 @@ struct lara: App {
         
         if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") {
             globallogger.capture()
+        }
+
+        // Reliable lifecycle source, registered once in App.init so it
+        // survives SwiftUI view-tree churn. Deduped against scenePhase.
+        let nc = NotificationCenter.default
+        _ = nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { laraHandleLifecycle(.active) }
+        }
+        _ = nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { laraHandleLifecycle(.inactive) }
+        }
+        _ = nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { laraHandleLifecycle(.background) }
         }
 
         // Make SwiftUI's navigation/tab/hosting controllers transparent so the
@@ -585,58 +669,11 @@ struct lara: App {
     
     private func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
-        case .inactive:
-            // App-switcher force-quit sends SIGKILL after .inactive without a
-            // .background or willTerminate callback.  Suspend RemoteCall and
-            // restore/close the kernel socket carrier here so process death
-            // cannot leave SpringBoard/kernel state wedged (#94).  The
-            // exploit context stays alive and foreground only resumes the
-            // carrier + RemoteCall (never a full ds_run re-init).
-            print("[lifecycle] scene inactive: suspending RemoteCall/carrier")
-            fflush(stdout)
-            handlebg("inactive")
-
-        case .background:
-            print("[lifecycle] scene background")
-            fflush(stdout)
-            handlebg("background")
-            if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.stopcapture() }
-
-        case .active:
-            print("[lifecycle] scene active")
-            fflush(stdout)
-            if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.capture() }
-            iconthememgr.startPendingFixupIfPossible()
-            mgr.handleSceneBecameActive()
-
-        @unknown default:
-            break
+        case .inactive:   laraHandleLifecycle(.inactive)
+        case .background: laraHandleLifecycle(.background)
+        case .active:     laraHandleLifecycle(.active)
+        @unknown default: break
         }
-    }
-    
-    private func handlebg(_ reason: String) {
-        print("[lifecycle] handlebg start reason=\(reason) dsrunning=\(mgr.dsrunning) dsready=\(mgr.dsready) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
-        fflush(stdout)
-        // Keep the kernel exploit/KRW/socket carrier alive across background,
-        // but stop the SpringBoard RemoteCall session + status overlays before
-        // iOS suspends us.  This avoids a dead synthetic worker/exception port
-        // if the app is killed from the app switcher (#94).
-        var bgTask = UIBackgroundTaskIdentifier.invalid
-        bgTask = UIApplication.shared.beginBackgroundTask(
-            withName: "lara-lifecycle-suspend", expirationHandler: {
-                if bgTask != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTask)
-                    bgTask = .invalid
-                }
-            })
-        mgr.suspendForBackground {
-            if bgTask != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTask)
-                bgTask = .invalid
-            }
-        }
-        print("[lifecycle] handlebg returned")
-        fflush(stdout)
     }
 
     private func endbgtask(_ task: inout UIBackgroundTaskIdentifier) {

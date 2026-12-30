@@ -108,7 +108,7 @@ runtime path.
 | iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) | **Verified** | Maintainer device; build 95 tested end-to-end. |
 | iPhone19,3 / arm64e.x1 / iPhone Duo | **Fork-tested, retest requested** | `CPU_SUBTYPE_ARM64E_X1` PAC detection, wide-VA IPC table handling, shared-cache slide translation, target-copy shared page for tagged heap pointers. |
 | iPad 9 (`iPad12,1`, A13) | **Fork-tested, retest requested** | Transient `kread64` retries and OTA launchd RemoteCall fallback/retry ported from `cool3401`. |
-| M1 iPad (`iPad13,4`, `24A446`) | **Profile available, diagnostics needed** | Remote signed profile is served by the profile DB; wide-VA aperture/PTOV handling is present. Share a Device Report if init fails. |
+| M1 iPad (`iPad13,4`, `24A446`) | **Fork-tested, retest requested** | Wide-VA pointer canonicalization (no top-byte tag reinjection), physical-aperture (`0xfffffd...`) normalization, 42-bit aperture checks, RemoteCall idle-thread selection and notification-driven iPadOS 27 lifecycle recovery ported from `Ammarrrrrrr` PR #286. Share a Device Report if anything fails. |
 | Other iOS 27.0–27.2.1 devices | **Profile-driven** | The signed profile index covers all iPhone machine IDs present in iOS 27 releases (`iPhone12,x` through `iPhone19,x`) plus iPad families; see [docs/PROFILE_COVERAGE.md](docs/PROFILE_COVERAGE.md). Use Settings → Device Report when reporting issues. |
 
 ---
@@ -280,6 +280,11 @@ scripts/, lara.xcodeproj        build files
     slide translation;
   - `ossieandco` — arm64e.x1 support, shared-page target copy and RemoteCall thread-exit
     safety;
+  - `Ammarrrrrrr` — M1 iPad (`iPad13,4`, iPadOS 27.0.1 `24A446`) port: wide-VA pointer
+    canonicalization, physical-aperture normalization, 42-bit aperture checks, RemoteCall
+    idle-thread selection and notification-driven lifecycle recovery;
+  - `Chromitsune` — iOS 26/27 offsets defaults and `iPhone18,3 / 24B156` `p_comm` (`0x55c`)
+    override;
   - `Furiri443` — A14/39-bit clone rotation, PTOV cache, VFS overwrite growth and multi-session
     log history;
   - `cool3401` — iPad 9 / A13 `kread64` retries and OTA launchd RemoteCall fallback;
