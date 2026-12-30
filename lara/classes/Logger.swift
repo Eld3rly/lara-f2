@@ -336,10 +336,22 @@ class Logger: ObservableObject {
         }
     }
 
+    private let mustkeepPrefixes = [
+        "[terminus]", "[libkrw]", "(offs)", "(ds)", "[run]", "[remote]",
+        "[lifecycle]", "[unblacklist]", "[mte_fix]", "(sbx)", "(rc)",
+    ]
+
     private func shouldignore(_ message: String) -> Bool {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             return true
+        }
+        // Never filter our own diagnostic lines. Error messages can contain
+        // UIKit/ANE noise fragments such as "com.apple" or "Error Domain="
+        // and were being silently dropped from lara.log exactly when the
+        // failure detail was needed.
+        if mustkeepPrefixes.contains(where: { trimmed.hasPrefix($0) }) {
+            return false
         }
         if isgarbageline(trimmed) {
             return true
