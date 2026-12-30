@@ -77,7 +77,7 @@ struct TaskManagerView: View {
             } header: {
                 HeaderLabel(text: "Task Manager", icon: "list.bullet.rectangle.portrait")
             } footer: {
-                Text("Pause/Resume uses SIGSTOP/SIGCONT and Kill uses SIGKILL. Signal permissions may require Sandbox Escape (SBX) to be initialized; system daemons can still refuse with EPERM. SBX Escape Helper applies lara's sandbox escape to the selected process.")
+                Text("Pause/Resume uses SIGSTOP/SIGCONT and Kill uses SIGKILL. If lara's sandbox refuses the signal (EPERM), it is retried through the SpringBoard RemoteCall session. System daemons may still refuse. SBX Escape Helper applies lara's sandbox escape to the selected process.")
             }
             .laraCardRow()
 
@@ -288,34 +288,61 @@ struct TaskManagerView: View {
     private func togglePause(_ p: TaskProcess) {
         let isPaused = pausedPIDs.contains(p.pid)
         let sig = isPaused ? SIGCONT : SIGSTOP
-        let r = kill(p.pid, sig)
-        if r == 0 {
+        let result = sendSignal(p, sig)
+        if result.ok {
             if isPaused { pausedPIDs.remove(p.pid) } else { pausedPIDs.insert(p.pid) }
-            let msg = "\((isPaused ? "Resumed" : "Paused")) \(p.app?.name ?? p.name) (pid \(p.pid))"
+            let msg = "\((isPaused ? "Resumed" : "Paused")) \(p.app?.name ?? p.name) (pid \(p.pid)) via \(result.via)"
             mgr.logmsg("[TaskManager] \(msg)")
             status = msg
         } else {
-            let e = errno
-            let msg = "\((isPaused ? "Resume" : "Pause")) failed for \(p.name) (pid \(p.pid)): errno \(e) \(String(cString: strerror(e)))"
+            let msg = "\((isPaused ? "Resume" : "Pause")) failed for \(p.name) (pid \(p.pid)): \(result.detail)"
             mgr.logmsg("[TaskManager] \(msg)")
             status = msg
         }
     }
 
     private func killProcess(_ p: TaskProcess) {
-        let r = kill(p.pid, SIGKILL)
-        if r == 0 {
+        let result = sendSignal(p, SIGKILL)
+        if result.ok {
             pausedPIDs.remove(p.pid)
-            let msg = "Killed \(p.app?.name ?? p.name) (pid \(p.pid))"
+            let msg = "Killed \(p.app?.name ?? p.name) (pid \(p.pid)) via \(result.via)"
             mgr.logmsg("[TaskManager] \(msg)")
             status = msg
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { reload() }
         } else {
-            let e = errno
-            let msg = "Kill failed for \(p.name) (pid \(p.pid)): errno \(e) \(String(cString: strerror(e)))"
+            let msg = "Kill failed for \(p.name) (pid \(p.pid)): \(result.detail)"
             mgr.logmsg("[TaskManager] \(msg)")
             status = msg
         }
+    }
+
+    /// Sends a POSIX signal locally first; if lara's sandbox refuses (EPERM/EACCES),
+    /// retries kill(2) inside SpringBoard over RemoteCall, which is allowed to
+    /// signal app processes.
+    private func sendSignal(_ p: TaskProcess, _ sig: Int32) -> (ok: Bool, via: String, detail: String) {
+        guard p.pid > 1 else {
+            return (false, "", "refusing to signal pid \(p.pid)")
+        }
+        errno = 0
+        if kill(p.pid, sig) == 0 {
+            return (true, "local", "")
+        }
+        let localErrno = errno
+        let localDetail = "errno \(localErrno) \(String(cString: strerror(localErrno)))"
+
+        guard mgr.rcready, mgr.sbProc != nil else {
+            return (false, "", "\(localDetail) (RemoteCall not ready for SpringBoard fallback)")
+        }
+        let rcResult = mgr.rccall(name: "kill",
+                                  args: [UInt64(p.pid), UInt64(sig)],
+                                  timeout: 3000)
+        if rcResult == 0 {
+            return (true, "SpringBoard RemoteCall", "")
+        }
+        if rcResult == UInt64.max {
+            return (false, "", "\(localDetail); SpringBoard kill returned -1")
+        }
+        return (false, "", "\(localDetail); SpringBoard kill returned \(rcResult)")
     }
 
     private func sbxEscape(_ p: TaskProcess) {
