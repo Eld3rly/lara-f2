@@ -101,18 +101,22 @@ struct VarCleanView: View {
                         ProgressView()
                     } else {
                         Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(.primary)
                     }
                 }
+                .tint(.primary)
                 .disabled(isrefreshing || isdeleting)
 
                 Button(L(selectedcount == 0 ? "Select All" : "Clear")) {
                     toggleselection()
                 }
+                .tint(.primary)
                 .disabled(!cleanupok || groups.isEmpty || isdeleting)
 
                 Button("Clean") {
                     showdeleteconfirm = true
                 }
+                .tint(.primary)
                 .disabled(!cleanupok || selectedcount == 0 || isdeleting)
             }
         }

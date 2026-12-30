@@ -65,12 +65,16 @@ struct LogsView: View {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         } label: {
                             Image(systemName: "arrow.clockwise")
+                                .foregroundStyle(.primary)
                         }
+                        .tint(.primary)
                     }
 
                     ShareLink(items: shareItems) {
                         Image(systemName: "square.and.arrow.up")
+                            .foregroundStyle(.primary)
                     }
+                    .tint(.primary)
 
                     Button {
                         let text = (mode == .history)
@@ -80,15 +84,18 @@ struct LogsView: View {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     } label: {
                         Image(systemName: "doc.on.doc")
+                            .foregroundStyle(.primary)
                     }
+                    .tint(.primary)
 
                     Button {
                         globallogger.clear()
                         if mode == .history { loadHistory() }
                     } label: {
                         Image(systemName: "trash")
+                            .foregroundStyle(.primary)
                     }
-                    .foregroundColor(.red)
+                    .tint(.primary)
                 }
             }
         }
@@ -99,26 +106,29 @@ struct LogsView: View {
     @ViewBuilder
     private var sessionBody: some View {
         List {
-            if UserDefaults.standard.bool(forKey: nobullshitkey) {
-                let combined = logger.logs.joined(separator: "\n")
-                Text(combined)
-                    .font(.system(size: 13, design: .monospaced))
-                    .lineSpacing(1)
-                    .onTapGesture {
-                        UIPasteboard.general.string = combined
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-            } else {
-                ForEach(Array(logger.logs.enumerated()), id: \.offset) { _, log in
-                    Text(log)
+            Section {
+                if UserDefaults.standard.bool(forKey: nobullshitkey) {
+                    let combined = logger.logs.joined(separator: "\n")
+                    Text(combined)
                         .font(.system(size: 13, design: .monospaced))
                         .lineSpacing(1)
                         .onTapGesture {
-                            UIPasteboard.general.string = log
+                            UIPasteboard.general.string = combined
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
+                } else {
+                    ForEach(Array(logger.logs.enumerated()), id: \.offset) { _, log in
+                        Text(log)
+                            .font(.system(size: 13, design: .monospaced))
+                            .lineSpacing(1)
+                            .onTapGesture {
+                                UIPasteboard.general.string = log
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            }
+                    }
                 }
             }
+            .laraCardRow()
         }
     }
 

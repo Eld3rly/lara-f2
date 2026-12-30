@@ -30,6 +30,27 @@ struct MainHomeView: View {
         return vfsOK && sbxOK
     }
 
+    private var respringSuggested: Bool {
+        let text = [flow.lastError ?? "", mgr.rcLastError ?? "", mgr.sbProc?.lastError ?? ""]
+            .joined(separator: " ")
+            .lowercased()
+        return text.contains("respring") || text.contains("unresolved")
+            || text.contains("quarantine") || text.contains("broken at")
+    }
+
+    private var showTopRespringButton: Bool {
+        switch flow.stage {
+        case .idle:
+            return true
+        case .done:
+            return !flow.needsRespring
+        case .failed:
+            return !respringSuggested
+        case .running:
+            return false
+        }
+    }
+
     private var idleSubtitle: String {
         if systemInitialized {
             return skipReapply
@@ -73,6 +94,22 @@ struct MainHomeView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.spring(response: 0.55, dampingFraction: 0.86), value: flow.stage)
+        .overlay(alignment: .topTrailing) {
+            if showTopRespringButton {
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    mgr.respring()
+                } label: {
+                    Label(L("Respring"), systemImage: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .padding(.top, 2)
+                .padding(.trailing, 16)
+            }
+        }
         .onAppear {
             withAnimation(.easeInOut(duration: 3.0).repeatForever(autoreverses: true)) {
                 breathe = true
@@ -311,6 +348,17 @@ struct MainHomeView: View {
             .transition(.opacity.combined(with: .move(edge: .bottom)))
         case .failed:
             VStack(spacing: 10) {
+                if respringSuggested {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        mgr.respring()
+                    } label: {
+                        Label(L("Respring"), systemImage: "arrow.triangle.2.circlepath")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .laraGlassButton()
+                }
                 Button {
                     flow.retry(mgr: mgr, store: store, skipReapply: skipReapply)
                 } label: {

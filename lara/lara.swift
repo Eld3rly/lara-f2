@@ -146,6 +146,10 @@ struct lara: App {
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
         UINavigationBar.appearance().compactAppearance = navAppearance
+        // Toolbar icons use the primary foreground colour for better contrast
+        // against the dark aurora background (matches Logs -> History).
+        UIBarButtonItem.appearance().tintColor = .label
+        UIBarButtonItem.appearance().setTitleTextAttributes([.foregroundColor: UIColor.label], for: .normal)
         UITableView.appearance().backgroundColor = .clear
         UICollectionView.appearance().backgroundColor = .clear
     }

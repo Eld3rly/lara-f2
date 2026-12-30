@@ -43,7 +43,9 @@ struct TweaksView: View {
                             mgr.showLogs.toggle()
                         }) {
                             Image(systemName: "terminal")
+                                .foregroundStyle(.primary)
                         }
+                        .tint(.primary)
                     }
                 }
             }
@@ -126,6 +128,8 @@ struct TweaksView: View {
                 .disabled(true)
         }.laraCardRow()
 
-        NavigationLink("Extra Tools", destination: ToolsView())
+        Section {
+            NavigationLink("Extra Tools", destination: ToolsView())
+        }.laraCardRow()
     }
 }

@@ -240,7 +240,9 @@ struct santanderdirview: View {
                         showvfsinfo = true
                     } label: {
                         Image(systemName: "info.circle")
+                            .foregroundStyle(.primary)
                     }
+                    .tint(.primary)
                 }
 
                 Menu {

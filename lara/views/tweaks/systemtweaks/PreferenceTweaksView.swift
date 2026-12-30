@@ -160,6 +160,7 @@ struct PreferenceTweaksView: View {
                         model.apply(respringOnApply: respringOnApply)
                     }
                     .fontWeight(.semibold)
+                    .tint(.primary)
                     .disabled(!canWrite || !model.isDirty)
                 }
             }
