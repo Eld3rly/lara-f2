@@ -1288,7 +1288,8 @@ static bool themer_model_class_is_complete(uint64_t cls, uint64_t baseClass)
 {
     return themer_class_overrides_selector(cls, baseClass, kThemerModelImageSel4) &&
            themer_class_overrides_selector(cls, baseClass, kThemerModelImageSelAlt4) &&
-           themer_class_overrides_selector(cls, baseClass, kThemerModelImageSel3);
+           themer_class_overrides_selector(cls, baseClass, kThemerModelImageSel3) &&
+           themer_class_overrides_selector(cls, baseClass, "iconImageWithInfo:");
 }
 
 static uint64_t themer_ensure_model_class(uint64_t currentClass)
@@ -1336,10 +1337,20 @@ static uint64_t themer_ensure_model_class(uint64_t currentClass)
         }
 
         uint64_t getAssocImp = themer_remote_symbol_addr("objc_getAssociatedObject");
-        const char *sels[3] = { kThemerModelImageSel4, kThemerModelImageSelAlt4, kThemerModelImageSel3 };
-        const char *types[3] = { "@@:@@@Q", "@@:@@@Q", "@@:@@Q" };
+        // Exact iOS 26/27 SBIcon method type encodings (from method_getTypeEncoding
+        // in the device log). The old generic "@@:@@@Q"/"@@:@@Q" encodings did not
+        // describe the 32-byte SBIconImageInfo struct argument, which made runtime
+        // method signature users (and class_addMethod) misbehave/hang.
+        const char *sels[4] = { kThemerModelImageSel4, kThemerModelImageSelAlt4,
+                                kThemerModelImageSel3, "iconImageWithInfo:" };
+        const char *types[4] = {
+            "@72@0:8{SBIconImageInfo={CGSize=dd}dd}16@48@56Q64",
+            "@72@0:8{SBIconImageInfo={CGSize=dd}dd}16@48@56Q64",
+            "@64@0:8{SBIconImageInfo={CGSize=dd}dd}16@48Q56",
+            "@48@0:8{SBIconImageInfo={CGSize=dd}dd}16"
+        };
         bool ok = getAssocImp != 0;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             uint64_t sel = r_sel(sels[i]);
             uint64_t typeStr = r_alloc_str(types[i]);
             uint64_t added = 0;
@@ -1388,8 +1399,9 @@ static bool themer_graft_icon_model(uint64_t icon, uint64_t image,
         "makeIconImageWithInfo:traitCollection:context:options:",
         "iconImageWithInfo:traitCollection:context:options:",
         "iconImageWithInfo:traitCollection:options:",
+        "iconImageWithInfo:",
     };
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         uint64_t sel = r_sel(imageSels[i]);
         if (!sel) return false;
         r_dlsym_call(R_TIMEOUT, "objc_setAssociatedObject",
@@ -1457,6 +1469,18 @@ static void themer_log_model_method_presence(void)
             if (r_is_objc_ptr(types)) themer_read_target_cstr(types, enc, sizeof(enc));
             printf("[THEMER] model method %s %s enc=%s\n", classes[c], sels[s], enc);
         }
+    }
+    {
+        uint64_t s0 = r_sel(kThemerModelImageSel4);
+        uint64_t s1 = r_sel(kThemerModelImageSelAlt4);
+        uint64_t s2 = r_sel(kThemerModelImageSel3);
+        uint64_t s3 = r_sel("iconImageWithInfo:");
+        printf("[THEMER] model sel ptrs %s=0x%llx %s=0x%llx %s=0x%llx iconImageWithInfo:=0x%llx distinct=%d\n",
+               kThemerModelImageSel4, (unsigned long long)s0,
+               kThemerModelImageSelAlt4, (unsigned long long)s1,
+               kThemerModelImageSel3, (unsigned long long)s2,
+               (unsigned long long)s3,
+               (s0 != s1 && s0 != s2 && s0 != s3 && s1 != s2 && s1 != s3 && s2 != s3) ? 1 : 0);
     }
     fflush(stdout);
 }
@@ -2253,14 +2277,11 @@ static uint64_t themer_shared_icon_image_cache(uint64_t *lvs, int nlv)
     uint64_t iconViewCls = r_class("SBIconView");
     if (!r_is_objc_ptr(iconViewCls)) return 0;
     for (int i = 0; i < nlv; i++) {
-        uint64_t subs = r_msg2_main(lvs[i], "subviews", 0, 0, 0, 0);
-        if (!r_is_objc_ptr(subs)) continue;
-        uint64_t n = r_msg2_main(subs, "count", 0, 0, 0, 0);
-        if (n > 512) n = 512;
-        for (uint64_t j = 0; j < n; j++) {
-            uint64_t v = r_msg2_main(subs, "objectAtIndex:", j, 0, 0, 0);
-            if (!r_is_objc_ptr(v) ||
-                !r_msg2_main(v, "isKindOfClass:", iconViewCls, 0, 0, 0)) continue;
+        uint64_t ivs[64];
+        int n = sb_collect_views_main(lvs[i], iconViewCls, ivs, 64);
+        for (int j = 0; j < n; j++) {
+            uint64_t v = ivs[j];
+            if (!r_is_objc_ptr(v)) continue;
             uint64_t iiv = r_ivar_value(v, "_iconImageView");
             if (!r_is_objc_ptr(iiv) && r_responds_main(v, "_iconImageView"))
                 iiv = r_msg2_main(v, "_iconImageView", 0, 0, 0, 0);
@@ -2859,11 +2880,32 @@ static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *>
         // icons that SpringBoard creates later (after leaving lara / page swipe)
         // render themed without depending on the foreground view snapshot.
         themer_log_model_method_presence();
+        // Off-screen home pages / newly-created SBIconViews pull icon images
+        // from SBHIconImageCache. Grafting the SBIcon model alone only updates
+        // the currently visible page (and invalidates its views), so populate
+        // the shared cache for every grafted icon in both appearances too.
+        sharedCache = themer_shared_icon_image_cache(lvs, nlv);
+        appearanceCls2 = r_class("SBHIconImageAppearance");
+        lightAppearance2 = (r_is_objc_ptr(appearanceCls2) &&
+                            r_responds(appearanceCls2, "lightAppearance"))
+            ? r_msg2(appearanceCls2, "lightAppearance", 0, 0, 0, 0) : 0;
+        darkAppearance2 = (r_is_objc_ptr(appearanceCls2) &&
+                           r_responds(appearanceCls2, "darkAppearance"))
+            ? r_msg2(appearanceCls2, "darkAppearance", 0, 0, 0, 0) : 0;
+        printf("[THEMER] iOS 27 shared cache=0x%llx light=0x%llx dark=0x%llx\n",
+               (unsigned long long)sharedCache,
+               (unsigned long long)lightAppearance2,
+               (unsigned long long)darkAppearance2);
+        fflush(stdout);
         if (imageDataByBundle.count <= kThemerBulkModelGraftCap) {
             printf("[THEMER] iOS 27 model pass start entries=%lu\n",
                    (unsigned long)imageDataByBundle.count);
             fflush(stdout);
-            modelGrafted = themer_graft_icon_models_for_theme(imageDataByBundle, 0, 0, 0, &misses);
+            modelGrafted = themer_graft_icon_models_for_theme(imageDataByBundle,
+                                                              sharedCache,
+                                                              lightAppearance2,
+                                                              darkAppearance2,
+                                                              &misses);
             printf("[THEMER] iOS 27 model pass done grafted=%d misses=%d\n",
                    modelGrafted, misses);
             fflush(stdout);
