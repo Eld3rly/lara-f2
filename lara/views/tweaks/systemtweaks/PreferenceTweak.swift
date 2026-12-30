@@ -336,7 +336,7 @@ final class PreferenceTweaksModel: ObservableObject {
                     self.baseline = desired
                     self.baselineSliderValues = desiredSliders
                     self.resultNeedsReboot = touched.contains { $0.requiresReboot }
-                    self.resultWantsRespring = touched.contains { $0.needsRespring } && respringOnApply && !self.resultNeedsReboot
+                    self.resultWantsRespring = false // persistent preference writes never require a respring
                     var message = self.successMessage(for: touched)
                     if !warnings.isEmpty {
                         message += "\n\nSome SpringBoard mirror keys could not be written:\n" + warnings.joined(separator: "\n")
@@ -365,7 +365,7 @@ final class PreferenceTweaksModel: ObservableObject {
             return "Safari preferences saved. Force-quit and reopen Safari to apply."
         }
         if domains.contains(where: { $0.needsRespring }) {
-            return "Changes written. Respring to apply SpringBoard changes; reboot if a tweak does not stick."
+            return "Changes written. No respring required; SpringBoard picks them up as it reloads (reboot if a tweak needs it to stick)."
         }
         return "Changes written. A restart or reboot may be needed for them to take effect."
     }
@@ -402,7 +402,7 @@ final class PreferenceTweaksModel: ObservableObject {
                 self.hasBackup = backup
                 let touched = result.touchedDomains
                 self.resultNeedsReboot = result.ok && touched.contains { $0.requiresReboot }
-                self.resultWantsRespring = result.ok && touched.contains { $0.needsRespring } && !self.resultNeedsReboot
+                self.resultWantsRespring = false // persistent preference restores never require a respring
                 var message = result.message
                 if result.ok && self.resultNeedsReboot {
                     message += " Reboot to apply feature flags and UIKit animation overrides."

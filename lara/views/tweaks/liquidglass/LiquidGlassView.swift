@@ -36,7 +36,7 @@ struct LiquidGlassView: View {
                     Toggle("Disable Liquid Glass", isOn: gpKeyBinding("com.apple.SwiftUI.DisableSolarium"))
                 }.laraCardRow()
                 
-                Section(header: HeaderLabel(text: "Safe Solarium Disable", icon: "shield.lefthalf.filled"), footer: Text("A softer disabler for iOS 27: enables the frosted gray fallback, removes specular highlights, outer refraction, glass shadows, glass buttons and Lock Screen glass, and leaves the aggressive Disable Liquid Glass key off so Control Center stays usable. Respring to apply; use Reset Tweaks or Undo Safe Mode Keys to revert.")) {
+                Section(header: HeaderLabel(text: "Safe Solarium Disable", icon: "shield.lefthalf.filled"), footer: Text("A softer disabler for iOS 27: enables the frosted gray fallback, removes specular highlights, outer refraction, glass shadows, glass buttons and Lock Screen glass, and leaves the aggressive Disable Liquid Glass key off so Control Center stays usable. Applies without a respring; use Reset Tweaks or Undo Safe Mode Keys to revert.")) {
                     Button {
                         disableSolariumSafely()
                     } label: {
@@ -113,7 +113,7 @@ struct LiquidGlassView: View {
     func applyLiquidGlass() {
         writeGPDict(
             title: "Successfully applied Liquid Glass Tweaks!",
-            body: "Respring to see changes (reboot if a toggle does not stick).",
+            body: "Changes saved. No respring required; they apply as UI services reload (reboot if a toggle does not stick).",
             offerRespring: true
         )
     }
@@ -128,7 +128,7 @@ struct LiquidGlassView: View {
         dumbassToggleThatMakesTheViewUpdate.toggle()
         writeGPDict(
             title: "Safe Solarium Disable Applied",
-            body: "The frosted fallback and glass effect reductions are set. Respring to see changes; use Reset Tweaks or Undo Safe Mode Keys if anything looks wrong.",
+            body: "The frosted fallback and glass effect reductions are set. No respring required; use Reset Tweaks or Undo Safe Mode Keys if anything looks wrong.",
             offerRespring: true
         )
     }
@@ -140,7 +140,7 @@ struct LiquidGlassView: View {
         dumbassToggleThatMakesTheViewUpdate.toggle()
         writeGPDict(
             title: "Safe Solarium Keys Removed",
-            body: "The safe-mode keys were removed. Respring to see changes.",
+            body: "The safe-mode keys were removed. No respring required.",
             offerRespring: true
         )
     }
@@ -155,11 +155,8 @@ struct LiquidGlassView: View {
                 PreferenceStore.shared.flushPreferencesDaemon(for: .globalPreferences)
                 lara_flush_cfprefsd()
                 syncSavedLiquidGlassKeys()
-                if offerRespring {
-                    Alertinator.shared.alert(title: title, body: body, actionLabel: "Respring", action: { mgr.respring() })
-                } else {
-                    Alertinator.shared.alert(title: title, body: body)
-                }
+                _ = offerRespring
+                Alertinator.shared.alert(title: title, body: body)
             } else {
                 throw "Overwrite failed: \(result.message)"
             }
@@ -200,7 +197,7 @@ struct LiquidGlassView: View {
                 lara_flush_cfprefsd()
                 gpCurrentDict = restored
                 TweakProfileStore.shared.update { $0.liquidGlassKeys = [:] }
-                Alertinator.shared.alert(title: "Restored Liquid Glass Tweaks!", body: "Respring to see changes.", actionLabel: "Respring", action: { mgr.respring() })
+                Alertinator.shared.alert(title: "Restored Liquid Glass Tweaks!", body: "Changes saved. No respring required.")
             } else {
                 throw "No Global Prefs file found!"
             }

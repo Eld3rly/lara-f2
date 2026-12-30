@@ -107,7 +107,7 @@ enum TweakTier: String, CaseIterable, Identifiable {
         switch self {
         case .springBoard: return "Apply AFTER respring. Cleared on respring or reboot."
         case .vfs: return "Apply FIRST, then respring. Cleared on reboot or panic."
-        case .system: return "Apply FIRST, then respring. Survives reboot; reverted by Reset All."
+        case .system: return "Applied once, survives reboot. No respring required; reverted by Reset All."
         }
     }
 }
@@ -503,7 +503,10 @@ final class TweakProfileStore: ObservableObject {
     }
 
     var needsTwoPhaseFlow: Bool {
-        !phase2Items.isEmpty && (!volatilePhase1Items.isEmpty || hasPersistentPendingApply)
+        // Only volatile VFS/SSV overwrites (fonts/colors/Hide Home Bar/dirtyZero)
+        // need a respring before live SpringBoard tweaks. Persistent system
+        // tweaks are written in place and never require a respring.
+        !phase2Items.isEmpty && !volatilePhase1Items.isEmpty
     }
 
     var nextRecommendedPhase: ReapplyPhase? {
@@ -1059,6 +1062,7 @@ final class TweakProfileStore: ObservableObject {
         let extraIDs = extraActiveIDs
         let applyPersistentPhase1 = persistentNeedsApply
         let hasLivePhase = !phase2Items.isEmpty
+        let hasVolatilePhase1 = !volatilePhase1Items.isEmpty
         let generation = mgr.lifecycleGeneration
         let canUseRC = mgr.rcready && !mgr.appInBackground && !mgr.lifecycleTeardownInFlight
             && !mgr.backgroundSuspendInFlight && mgr.sbProc != nil && !(mgr.sbProc?.isBroken ?? true)
@@ -1211,7 +1215,6 @@ final class TweakProfileStore: ObservableObject {
                     if mgr.sbxready || mgr.vfsready {
                         guarded("liquidGlass", "Liquid Glass") {
                             let res = self.reapplyLiquidGlass(mgr: mgr, keys: snapshot.liquidGlassKeys)
-                            if res.ok { needsRespring = true }
                             return (res.ok ? .applied : .failed, res.message)
                         }
                     } else {
@@ -1223,7 +1226,6 @@ final class TweakProfileStore: ObservableObject {
                     if mgr.sbxready || mgr.vfsready {
                         guarded("showHiddenIcons", "Show Hidden Icons") {
                             let res = mgr.setplistvalue(path: fileloc.globalprefs.rawValue, key: ("SBIconVisibility", true), force: true)
-                            if res.ok { needsRespring = true }
                             return (res.ok ? .applied : .failed, res.message)
                         }
                     } else {
@@ -1239,7 +1241,6 @@ final class TweakProfileStore: ObservableObject {
                             let res = mgr.setplistvalue(path: Self.lockDurationPrefsPath, key: ("SBMinimumLockscreenIdleTime", NSNumber(value: secs)), force: true)
                             if res.ok {
                                 lara_flush_cfprefsd()
-                                needsRespring = true
                             }
                             return (res.ok ? .applied : .failed, res.ok ? "\(secs)s" : res.message)
                         }
@@ -1264,7 +1265,6 @@ final class TweakProfileStore: ObservableObject {
                     if mgr.sbxready {
                         guarded("callRecording", "Call Recording Sound") {
                             let ok = self.applyCallRecordingSilence(mgr: mgr)
-                            if ok { needsRespring = true }
                             return (ok ? .applied : .failed, ok ? "Silenced" : "Failed to silence")
                         }
                     } else {
@@ -1276,7 +1276,6 @@ final class TweakProfileStore: ObservableObject {
                     if mgr.sbxready {
                         guarded("watchPairing", "Watch Pairing Override") {
                             let ok = self.applyWatchPairingOverride(mgr: mgr)
-                            if ok { needsRespring = true }
                             return (ok ? .applied : .failed, ok ? "Written" : "Failed to write")
                         }
                     } else {
@@ -1308,7 +1307,6 @@ final class TweakProfileStore: ObservableObject {
                                 perDomain[domain, default: [:]][key] = value
                             }
                             var okAll = true
-                            var respring = false
                             var reboot = false
                             var failures: [String] = []
                             for (domain, changes) in perDomain.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
@@ -1317,17 +1315,15 @@ final class TweakProfileStore: ObservableObject {
                                 )
                                 if res.ok {
                                     PreferenceStore.shared.flushPreferencesDaemon(for: domain)
-                                    if domain.needsRespring { respring = true }
                                     if domain.requiresReboot { reboot = true }
                                 } else {
                                     okAll = false
                                     failures.append("\(domain.rawValue): \(res.message)")
                                 }
                             }
-                            if respring {
-                                lara_flush_cfprefsd()
-                                needsRespring = true
-                            }
+                            // Persistent preference writes do not require a respring;
+                            // flush cfprefsd so daemons can pick changes up live.
+                            lara_flush_cfprefsd()
                             if reboot { needsReboot = true }
                             return (okAll ? .applied : .failed,
                                     okAll ? "\(prefRecords.count) preference(s) applied"
@@ -1760,7 +1756,7 @@ final class TweakProfileStore: ObservableObject {
                 needsRespring: needsRespring,
                 needsReboot: needsReboot,
                 completedPhase: phase,
-                hasPendingLivePhase: phase == .preRespring && hasLivePhase,
+                hasPendingLivePhase: phase == .preRespring && hasLivePhase && hasVolatilePhase1,
                 results: results
             )
             DispatchQueue.main.async {
@@ -1966,7 +1962,7 @@ final class TweakProfileStore: ObservableObject {
             if snapshot.lockScreenDurationEnabled && !canUseRC {
                 if mgr.sbxready || mgr.vfsready {
                     let res = mgr.setplistvalue(path: Self.lockDurationPrefsPath, key: ("SBMinimumLockscreenIdleTime", nil), force: true)
-                    if res.ok { lara_flush_cfprefsd(); needsRespring = true }
+                    if res.ok { lara_flush_cfprefsd() }
                     report("Lock Screen Duration", res.ok ? .restored : .failed, res.ok ? "Preference removed" : res.message)
                 } else {
                     report("Lock Screen Duration", .skipped, "Needs VFS or SBX")
@@ -2160,7 +2156,7 @@ final class TweakProfileStore: ObservableObject {
                 let dict = try loadMutablePlistDictionary(from: source)
                 let data = try verifyPlist(dict, targetPath: mgCurrentPath)
                 let res = mgr.lara_overwritefile(target: mgCurrentPath, data: data, fallback_vfs: false)
-                return (res.ok, res.ok ? "MobileGestalt restored" : res.message, res.ok, false)
+                return (res.ok, res.ok ? "MobileGestalt restored" : res.message, false, false)
             } catch {
                 return (false, error.localizedDescription, false, false)
             }
@@ -2169,11 +2165,11 @@ final class TweakProfileStore: ObservableObject {
             guard fm.fileExists(atPath: globalPrefsBackupURL.path) else { return (false, "No backup found", false, false) }
             let res = restoreLiquidGlass(mgr: mgr)
             if res.ok { update { $0.liquidGlassKeys = [:] } }
-            return (res.ok, res.message, res.ok, false)
+            return (res.ok, res.message, false, false)
         case .preferenceStore:
             guard mgr.sbxready || mgr.vfsready else { return (false, "Needs VFS or SBX", false, false) }
             let res = PreferenceStore.shared.restore(domains: Set(PrefDomain.allCases), mgr: mgr)
-            return (res.ok, res.message, res.ok, false)
+            return (res.ok, res.message, false, false)
         case .featureFlags:
             guard mgr.sbxready || mgr.vfsready else { return (false, "Needs VFS or SBX", false, false) }
             let res = PreferenceStore.shared.restoreFeatureFlags(mgr: mgr)
@@ -2231,7 +2227,7 @@ final class TweakProfileStore: ObservableObject {
             guard mgr.sbxready else { return (false, "Needs SBX", false, false) }
             let count = restoreCallRecordingSounds(mgr: mgr)
             if count > 0 { update { $0.callRecordingSilenced = false } }
-            return (count > 0, "\(count) sound(s) restored", count > 0, false)
+            return (count > 0, "\(count) sound(s) restored", false, false)
         case .supervision:
             guard mgr.sbxready else { return (false, "Needs SBX", false, false) }
             guard let data = try? Data(contentsOf: supervisionBackupURL) else { return (false, "No backup found", false, false) }

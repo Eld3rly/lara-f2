@@ -86,7 +86,7 @@ struct HiddenSettingsView: View {
             } header: {
                 HeaderLabel(text: "Status", icon: "eye.slash.fill")
             } footer: {
-                Text("Most toggles need a respring to take effect. Off removes the key so iOS returns to its default. Some keys overlap with lara's MobileGestalt toggles.")
+                Text("Changes are written immediately; some keys take effect when the relevant app or daemon next reloads. No respring is required. Off removes the key so iOS returns to its default.")
             }.laraCardRow()
 
             Section {
@@ -148,7 +148,7 @@ struct HiddenSettingsView: View {
         let result = mgr.setplistvalue(path: pref.path, key: (pref.key, on ? true : nil), force: true)
         if result.ok {
             values[pref.id] = on
-            status = "\(pref.title): \(on ? "enabled" : "removed"). Respring to apply."
+            status = "\(pref.title): \(on ? "enabled" : "removed")."
             mgr.logmsg("(hidden) \(pref.key) -> \(on ? "true" : "removed")")
         } else {
             status = "\(pref.title) failed: \(result.message)"

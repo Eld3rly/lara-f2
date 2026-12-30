@@ -181,16 +181,7 @@ struct PreferenceTweaksView: View {
             }
         }
         .alert("Preference Tweaks", isPresented: $model.showResult) {
-            if model.resultNeedsReboot {
-                Button("OK", role: .cancel) {}
-            } else if model.resultWantsRespring {
-                Button("Respring") {
-                    mgr.respring()
-                }
-                Button("Later", role: .cancel) {}
-            } else {
-                Button("OK", role: .cancel) {}
-            }
+            Button("OK", role: .cancel) {}
         } message: {
             Text(model.status ?? "")
         }
@@ -200,7 +191,7 @@ struct PreferenceTweaksView: View {
                 model.restore()
             }
         } message: {
-            Text("This writes back the original values for every key changed on this screen. Respring or reboot after restoring to apply the change.")
+            Text("This writes back the original values for every key changed on this screen. No respring is required; feature flags and UIKit overrides need a reboot.")
         }
     }
 
@@ -319,7 +310,7 @@ struct PreferenceTweaksView: View {
         case "Clipboard":
             return "Universal Clipboard and paste sounds may require a device restart."
         case "Power":
-            return "Auto-dim and lock changes take effect in SpringBoard after a respring."
+            return "Auto-dim and lock changes are written without a respring; SpringBoard picks them up as it reloads."
         case "Developer":
             return "Developer and diagnostics flags may be ignored on retail builds."
         case "Speed":

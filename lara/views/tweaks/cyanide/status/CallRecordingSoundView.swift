@@ -61,7 +61,7 @@ struct CallRecordingSoundView: View {
                 .disabled(working || !mgr.sbxready)
             }.laraCardRow()
 
-            Section(footer: Text(L("Backs up the stock sounds in Documents/CallRecordingSoundBackups before replacing them. Respring or restart call services for the change to take effect."))) {
+            Section(footer: Text(L("Backs up the stock sounds in Documents/CallRecordingSoundBackups before replacing them. Applies without a respring; call services pick the new sounds up as they reload."))) {
                 EmptyView()
             }.laraCardRow()
 
@@ -122,6 +122,7 @@ struct CallRecordingSoundView: View {
                 working = false
                 refresh()
                 status = LF("Silenced %d of %d sound(s).", okCount, payloads.count)
+                if okCount > 0 { TweakProfileStore.shared.update { $0.callRecordingSilenced = true } }
                 laramgr.shared.logmsg("[CallRecording] silence ok=\(okCount)/\(payloads.count)")
             }
         }
@@ -143,6 +144,7 @@ struct CallRecordingSoundView: View {
                 working = false
                 refresh()
                 status = okCount > 0 ? LF("Restored %d sound(s).", okCount) : L("No original backups found.")
+                if okCount > 0 { TweakProfileStore.shared.update { $0.callRecordingSilenced = false } }
                 laramgr.shared.logmsg("[CallRecording] restore ok=\(okCount)")
             }
         }
