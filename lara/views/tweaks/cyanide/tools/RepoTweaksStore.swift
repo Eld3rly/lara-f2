@@ -470,6 +470,7 @@ final class RepoTweaksStore: ObservableObject {
         }
         persist()
         cyLog("RepoTweaks removed source \(url)")
+        TweakProfileStore.shared.notifyExternalDefaultsChanged()
     }
 
     private func forgetTweakState(url: String, tweakID: String) {
@@ -958,6 +959,7 @@ final class RepoTweaksStore: ObservableObject {
         d.synchronize()
         startEngine(url: url, tweak: tweak, script: finalScript, values: resolvedValues)
         cyLog("RepoTweaks installed \(tweak.name) (\(tweak.version))")
+        TweakProfileStore.shared.notifyExternalDefaultsChanged()
         DispatchQueue.main.async { self.revision &+= 1 }
         return true
     }
@@ -981,6 +983,7 @@ final class RepoTweaksStore: ObservableObject {
             QuickLoaderStore.clear()
         }
         cyLog("RepoTweaks uninstalled \(tweakID)")
+        TweakProfileStore.shared.notifyExternalDefaultsChanged()
         DispatchQueue.main.async { self.revision &+= 1 }
     }
 
@@ -1014,8 +1017,36 @@ final class RepoTweaksStore: ObservableObject {
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
+    /// Stop and uninstall every RepoTweaks package while keeping sources and
+    /// cached scripts so the user can reinstall later.
+    func resetAllTweaks() {
+        let work = {
+            for (_, engine) in self.engines { engine.stop() }
+            self.engines.removeAll()
+            self.runningKeys.removeAll()
+            let d = UserDefaults.standard
+            let dict = d.dictionaryRepresentation()
+            for key in dict.keys {
+                if key.hasPrefix("RepoTweakEnabled_") ||
+                   key.hasPrefix("RepoTweakInstalledVersion_") ||
+                   key.hasPrefix("RepoTweakInstalledScriptHash_") {
+                    d.removeObject(forKey: key)
+                }
+            }
+            d.synchronize()
+            self.revision &+= 1
+            cyLog("RepoTweaks reset all installed tweaks")
+            TweakProfileStore.shared.notifyExternalDefaultsChanged()
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
     func runEnabledTweaks() {
         stopAll()
+        guard sourcesEnabled else {
+            cyLog("RepoTweaks started 0 enabled tweak(s) (sources off)")
+            return
+        }
         var started = 0
         for source in sources {
             for tweak in source.tweaks {

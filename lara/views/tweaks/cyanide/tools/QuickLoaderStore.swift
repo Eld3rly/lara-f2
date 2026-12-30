@@ -112,6 +112,7 @@ enum QuickLoaderStore {
         savedJS = compiled.code
         defaults.synchronize()
         cyLog("QuickLoader queued local script: \(scriptName)")
+        TweakProfileStore.shared.notifyExternalDefaultsChanged()
         return true
     }
 
@@ -136,6 +137,7 @@ enum QuickLoaderStore {
         savedJS = compiled.code
         defaults.synchronize()
         cyLog("QuickLoader queued repo script: \(scriptName)")
+        TweakProfileStore.shared.notifyExternalDefaultsChanged()
         return true
     }
 
@@ -147,6 +149,7 @@ enum QuickLoaderStore {
         defaults.removeObject(forKey: sourceTweakIDKey)
         defaults.removeObject(forKey: savedJSKey)
         defaults.synchronize()
+        TweakProfileStore.shared.notifyExternalDefaultsChanged()
     }
 
     static func runSavedIfAvailable() {
