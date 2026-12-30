@@ -99,6 +99,56 @@ struct WhitelistView: View {
         return (st, errno)
     }
 
+    private func fileTypeName(_ mode: mode_t) -> String {
+        switch mode & S_IFMT {
+        case S_IFREG: return "regular"
+        case S_IFDIR: return "directory"
+        case S_IFLNK: return "symlink"
+        case S_IFCHR: return "char"
+        case S_IFBLK: return "block"
+        case S_IFIFO: return "fifo"
+        case S_IFSOCK: return "socket"
+        default: return "other"
+        }
+    }
+
+    private func describeStat(_ st: stat) -> String {
+        "type=\(fileTypeName(st.st_mode)) mode=\(String(format: "0%o", st.st_mode)) size=\(st.st_size) uid=\(st.st_uid) gid=\(st.st_gid)"
+    }
+
+    private func listDirectory(_ path: String) -> String {
+        errno = 0
+        guard let dir = opendir(path) else {
+            let e = errno
+            return "opendir errno=\(e) \(String(cString: strerror(e)))"
+        }
+        defer { closedir(dir) }
+        var entries: [String] = []
+        while let ent = readdir(dir) {
+            var nameBuf = ent.pointee.d_name
+            let name = withUnsafePointer(to: &nameBuf) {
+                $0.withMemoryRebound(to: CChar.self, capacity: 1024) {
+                    String(cString: $0)
+                }
+            }
+            if name == "." || name == ".." { continue }
+            let child = path + "/" + name
+            var cst = stat()
+            let kind: String
+            if lstat(child, &cst) == 0 {
+                kind = "\(name)(\(fileTypeName(cst.st_mode)),\(String(format: "0%o", cst.st_mode & 0o7777)),\(cst.st_size)B)"
+            } else {
+                kind = name
+            }
+            entries.append(kind)
+        }
+        entries.sort()
+        if entries.count > 64 {
+            return entries.prefix(64).joined(separator: ", ") + ", ... (\(entries.count) entries)"
+        }
+        return entries.isEmpty ? "(empty)" : entries.joined(separator: ", ")
+    }
+
     /// /private/var/db/MobileIdentityData and its files are root-owned; the
     /// sandbox escape drops the seatbelt profile but does not grant DAC
     /// permission. Hand the vnode to mobile through apfs_own/apfs_mod so the
@@ -114,12 +164,12 @@ struct WhitelistView: View {
         }
         let current = statPath(path)?.0 ?? st
         if (current.st_mode & requiredBits) != requiredBits {
-            let typeBits = st.st_mode & S_IFMT
-            let wanted = typeBits | (st.st_mode & 0o777) | requiredBits
+            let typeBits = current.st_mode & S_IFMT
+            let wanted = typeBits | (current.st_mode & 0o777) | requiredBits
             _ = path.withCString { apfs_mod($0, wanted) }
             let after = statPath(path)?.0
             if let after, (after.st_mode & requiredBits) != requiredBits {
-                log("chmod failed: \(path) mode=\(String(after.st_mode, radix: 8))")
+                log("chmod failed: \(path) \(describeStat(after)) wanted=\(String(format: "0%o", wanted))")
                 return false
             }
         }
@@ -137,11 +187,15 @@ struct WhitelistView: View {
             log("lstat \(misDirectory) failed: errno=\(err) \(String(cString: strerror(err)))")
             return nil
         }
+        log("\(misDirectory): lstat \(describeStat(st))")
         if st.st_mode & S_IFMT != S_IFDIR {
-            log("\(misDirectory) is not a directory")
+            log("\(misDirectory) is not a directory (\(describeStat(st)))")
             return nil
         }
         let elevated = elevate(misDirectory, st: st, requiredBits: 0o700)
+        if elevated {
+            log("\(misDirectory) contents: \(listDirectory(misDirectory))")
+        }
         let result = body()
         if elevated || st.st_uid != getuid() || st.st_gid != getgid() {
             restore(misDirectory, st: st)
@@ -150,7 +204,7 @@ struct WhitelistView: View {
     }
 
     private func readFileWithAccess(_ path: String) -> (data: Data?, missing: Bool, error: String?) {
-        guard let (st, err) = statPath(path) else {
+        guard let (lst, err) = statPath(path) else {
             return (nil, false, "stat returned nil")
         }
         if err == ENOENT {
@@ -159,18 +213,65 @@ struct WhitelistView: View {
         if err != 0 {
             return (nil, false, "lstat errno=\(err) \(String(cString: strerror(err)))")
         }
-        let elevated = elevate(path, st: st, requiredBits: 0o600)
-        defer { restore(path, st: st) }
+        log("\(path): lstat \(describeStat(lst))")
+
+        // Follow symlinks for type/size diagnostics, but keep the ownership
+        // snapshot so we can restore whatever lstat saw.
+        var st = lst
+        if (lst.st_mode & S_IFMT) == S_IFLNK {
+            var linkBuf = [CChar](repeating: 0, count: 1024)
+            let n = readlink(path, &linkBuf, linkBuf.count - 1)
+            let target = n > 0 ? String(cString: linkBuf) : "?"
+            log("\(path): symlink -> \(target)")
+            var sst = stat()
+            if stat(path, &sst) == 0 {
+                st = sst
+                log("\(path): symlink target \(describeStat(sst))")
+            }
+        }
+
+        let isDir = (st.st_mode & S_IFMT) == S_IFDIR
+        let isReg = (st.st_mode & S_IFMT) == S_IFREG
+        let elevated = elevate(path, st: lst, requiredBits: isDir ? 0o700 : 0o600)
+        defer { restore(path, st: lst) }
         guard elevated else {
-            return (nil, false, "could not make root-owned file accessible")
+            return (nil, false, "could not make path accessible")
         }
-        do {
-            let data = try Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)
-            let limited = data.count > 2 * 1024 * 1024 ? Data(data.prefix(2 * 1024 * 1024)) : data
-            return (limited, false, nil)
-        } catch {
-            return (nil, false, "read errno=\(errno) \(error.localizedDescription)")
+
+        if isDir {
+            let listing = listDirectory(path)
+            log("\(path): directory contents: \(listing)")
+            return (nil, false, "path is a directory, not a plist file (entries: \(listing))")
         }
+        if !isReg {
+            return (nil, false, "path is \(fileTypeName(st.st_mode)), not a regular file")
+        }
+
+        errno = 0
+        let fd = open(path, O_RDONLY)
+        if fd < 0 {
+            let e = errno
+            log("\(path): open O_RDONLY errno=\(e) \(String(cString: strerror(e)))")
+            return (nil, false, "open errno=\(e) \(String(cString: strerror(e)))")
+        }
+        defer { close(fd) }
+
+        let limit = 2 * 1024 * 1024
+        var data = Data()
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while data.count < limit {
+            let want = min(buf.count, limit - data.count)
+            let n = read(fd, &buf, want)
+            if n < 0 {
+                let e = errno
+                log("\(path): read errno=\(e) \(String(cString: strerror(e)))")
+                return (nil, false, "read errno=\(e) \(String(cString: strerror(e)))")
+            }
+            if n == 0 { break }
+            data.append(buf, count: n)
+        }
+        log("\(path): read \(data.count) bytes")
+        return (data, false, nil)
     }
 
     // MARK: - Actions
@@ -191,10 +292,8 @@ struct WhitelistView: View {
                     log("\(f.name): missing (ENOENT)")
                 } else if let data = read.data {
                     result[f.path] = render(data: data)
-                    log("\(f.name): read \(data.count) bytes")
                 } else {
                     result[f.path] = "(failed to read: \(read.error ?? "unknown"))"
-                    log("\(f.name): \(read.error ?? "read failed")")
                 }
             }
             return result
@@ -208,6 +307,43 @@ struct WhitelistView: View {
             }
             contents = missing
         }
+    }
+
+    private func writeRegularFile(path: String, data: Data) -> String {
+        let clearRC = path.withCString { apfs_clear_immutable($0) }
+        if clearRC != 0 {
+            log("clear immutable \(path) rc=\(clearRC)")
+        }
+        errno = 0
+        let fd = open(path, O_WRONLY | O_TRUNC)
+        if fd < 0 {
+            let e = errno
+            log("\(path): open O_WRONLY errno=\(e) \(String(cString: strerror(e)))")
+            return "open errno=\(e) \(String(cString: strerror(e)))"
+        }
+        defer { close(fd) }
+
+        var total = 0
+        let wroteAll = data.withUnsafeBytes { ptr -> Bool in
+            guard let base = ptr.baseAddress else { return ptr.count == 0 }
+            while total < ptr.count {
+                let n = write(fd, base.advanced(by: total), ptr.count - total)
+                if n <= 0 { return false }
+                total += n
+            }
+            return true
+        }
+        if !wroteAll {
+            let e = errno
+            log("\(path): write errno=\(e) \(String(cString: strerror(e)))")
+            return "write errno=\(e) \(String(cString: strerror(e)))"
+        }
+        if ftruncate(fd, off_t(data.count)) != 0 {
+            let e = errno
+            log("\(path): ftruncate errno=\(e) \(String(cString: strerror(e)))")
+            return "truncate errno=\(e) \(String(cString: strerror(e)))"
+        }
+        return "ok (\(data.count) bytes)"
     }
 
     private func patchall() {
@@ -231,6 +367,13 @@ struct WhitelistView: View {
             status = "MobileIdentityData directory not found"
             return
         }
+        log("patch: \(misDirectory): lstat \(describeStat(dirStat))")
+        if dirStat.st_mode & S_IFMT != S_IFDIR {
+            let msg = "\(misDirectory) is not a directory (\(describeStat(dirStat)))"
+            log("patch: \(msg)")
+            status = msg
+            return
+        }
         let dirElevated = elevate(misDirectory, st: dirStat, requiredBits: 0o700)
         defer {
             if dirElevated || dirStat.st_uid != getuid() || dirStat.st_gid != getgid() {
@@ -241,13 +384,14 @@ struct WhitelistView: View {
             status = "Failed to get access to MobileIdentityData directory"
             return
         }
+        log("patch: \(misDirectory) contents: \(listDirectory(misDirectory))")
 
         var failures: [String] = []
         var patched = 0
         var missing = 0
 
         for f in files {
-            guard let (st, err) = statPath(f.path) else {
+            guard let (lst, err) = statPath(f.path) else {
                 failures.append("\(f.name): stat failed")
                 continue
             }
@@ -260,12 +404,39 @@ struct WhitelistView: View {
                 failures.append("\(f.name): lstat errno=\(err)")
                 continue
             }
-            guard elevate(f.path, st: st, requiredBits: 0o600) else {
+            log("patch: \(f.name): lstat \(describeStat(lst))")
+
+            var st = lst
+            if (lst.st_mode & S_IFMT) == S_IFLNK {
+                var sst = stat()
+                if stat(f.path, &sst) == 0 { st = sst }
+            }
+            if (st.st_mode & S_IFMT) == S_IFDIR {
+                let elevated = elevate(f.path, st: lst, requiredBits: 0o700)
+                let listing = listDirectory(f.path)
+                if elevated { restore(f.path, st: lst) }
+                let msg = "path is a directory, not a plist file (entries: \(listing))"
+                log("\(f.name): \(msg)")
+                failures.append("\(f.name): \(msg)")
+                continue
+            }
+            if (st.st_mode & S_IFMT) != S_IFREG {
+                let msg = "path is \(fileTypeName(st.st_mode)), not a regular file"
+                log("\(f.name): \(msg)")
+                failures.append("\(f.name): \(msg)")
+                continue
+            }
+            guard elevate(f.path, st: lst, requiredBits: 0o600) else {
                 failures.append("\(f.name): could not chown/chmod")
                 continue
             }
-            let result = sbxwrite(path: f.path, data: data)
-            restore(f.path, st: st)
+            var result = writeRegularFile(path: f.path, data: data)
+            if !result.hasPrefix("ok") {
+                log("\(f.name): direct write failed (\(result)); trying vfs")
+                let vfsOK = mgr.vfsoverwritewithdata(target: f.path, data: data)
+                result = vfsOK ? "ok (vfs overwrite)" : "\(result), vfs overwrite failed"
+            }
+            restore(f.path, st: lst)
             if result.hasPrefix("ok") {
                 patched += 1
                 log("\(f.name): patched (\(result))")
@@ -288,11 +459,6 @@ struct WhitelistView: View {
         }
 
         loadall()
-    }
-
-    private func sbxwrite(path: String, data: Data) -> String {
-        let result = mgr.lara_overwritefile(target: path, data: data, fallback_vfs: true)
-        return result.message
     }
 
     private func render(data: Data) -> String {
