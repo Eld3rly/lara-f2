@@ -1268,6 +1268,28 @@ static bool themer_pin_dynamic_overlay(uint64_t iconView, uint64_t image,
     return true;
 }
 
+static const char *kThemerModelImageSel4 = "makeIconImageWithInfo:traitCollection:context:options:";
+static const char *kThemerModelImageSelAlt4 = "iconImageWithInfo:traitCollection:context:options:";
+static const char *kThemerModelImageSel3 = "iconImageWithInfo:traitCollection:options:";
+
+static bool themer_class_overrides_selector(uint64_t cls, uint64_t baseClass, const char *selName)
+{
+    uint64_t sel = r_sel(selName);
+    if (!r_is_objc_ptr(cls) || !r_is_objc_ptr(baseClass) || !sel) return false;
+    uint64_t subMethod = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod",
+                                      cls, sel, 0, 0, 0, 0, 0, 0);
+    uint64_t baseMethod = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod",
+                                       baseClass, sel, 0, 0, 0, 0, 0, 0);
+    return r_is_objc_ptr(subMethod) && subMethod != baseMethod;
+}
+
+static bool themer_model_class_is_complete(uint64_t cls, uint64_t baseClass)
+{
+    return themer_class_overrides_selector(cls, baseClass, kThemerModelImageSel4) &&
+           themer_class_overrides_selector(cls, baseClass, kThemerModelImageSelAlt4) &&
+           themer_class_overrides_selector(cls, baseClass, kThemerModelImageSel3);
+}
+
 static uint64_t themer_ensure_model_class(uint64_t currentClass)
 {
     if (!r_is_objc_ptr(currentClass)) return 0;
@@ -1284,43 +1306,69 @@ static uint64_t themer_ensure_model_class(uint64_t currentClass)
     }
     if (!clsName[0]) return 0;
 
-    char subName[192] = {0};
-    snprintf(subName, sizeof(subName), "CNDThemedV7_%s", clsName);
+    // Never reuse a partially-built CNDThemed class from an earlier failed
+    // apply: a registered class with no overridden methods silently leaves all
+    // icons stock. Verify the override IMPs differ from the base class and try
+    // fresh names if not.
+    for (int attempt = 0; attempt < 8; attempt++) {
+        char subName[224] = {0};
+        if (attempt == 0)
+            snprintf(subName, sizeof(subName), "CNDThemedV7_%s", clsName);
+        else
+            snprintf(subName, sizeof(subName), "CNDThemedV7_%s_r%d", clsName, attempt + 1);
 
-    uint64_t sub = themer_lookup_class(subName);
-    if (r_is_objc_ptr(sub)) return sub;
+        uint64_t existing = themer_lookup_class(subName);
+        if (r_is_objc_ptr(existing)) {
+            if (themer_model_class_is_complete(existing, baseClass)) return existing;
+            printf("[THEMER] model graft: existing %s incomplete (no overrides); trying next\n", subName);
+            continue;
+        }
 
-    uint64_t name = r_alloc_str(subName);
-    if (!name) return 0;
-    sub = r_dlsym_call(R_TIMEOUT, "objc_allocateClassPair",
-                       baseClass, name, 0, 0, 0, 0, 0, 0);
-    r_free(name);
-    if (!r_is_objc_ptr(sub)) return 0;
+        uint64_t name = r_alloc_str(subName);
+        if (!name) return 0;
+        uint64_t sub = r_dlsym_call(R_TIMEOUT, "objc_allocateClassPair",
+                                    baseClass, name, 0, 0, 0, 0, 0, 0);
+        r_free(name);
+        if (!r_is_objc_ptr(sub)) {
+            printf("[THEMER] model graft: allocateClassPair failed base=%s name=%s\n", clsName, subName);
+            continue;
+        }
 
-    uint64_t getAssocImp = themer_remote_symbol_addr("objc_getAssociatedObject");
-
-    static const char *imageSels[] = {
-        "makeIconImageWithInfo:traitCollection:context:options:",
-        "iconImageWithInfo:traitCollection:context:options:",
-    };
-    static const char *imageSels3[] = {
-        "iconImageWithInfo:traitCollection:options:",
-    };
-
-    bool ok = getAssocImp &&
-        themer_add_methods(sub, imageSels, 2, getAssocImp, "@@:@@@Q") &&
-        themer_add_methods(sub, imageSels3, 1, getAssocImp, "@@:@@Q");
-
-    r_dlsym_call(R_TIMEOUT, "objc_registerClassPair",
-                 sub, 0, 0, 0, 0, 0, 0, 0);
-
-    if (!ok) {
-        printf("[THEMER] model graft: subclass incomplete %s getAssoc=0x%llx\n",
-               subName,
-               (unsigned long long)getAssocImp);
-        return 0;
+        uint64_t getAssocImp = themer_remote_symbol_addr("objc_getAssociatedObject");
+        const char *sels[3] = { kThemerModelImageSel4, kThemerModelImageSelAlt4, kThemerModelImageSel3 };
+        const char *types[3] = { "@@:@@@Q", "@@:@@@Q", "@@:@@Q" };
+        bool ok = getAssocImp != 0;
+        for (int i = 0; i < 3; i++) {
+            uint64_t sel = r_sel(sels[i]);
+            uint64_t typeStr = r_alloc_str(types[i]);
+            uint64_t added = 0;
+            if (sel && typeStr && getAssocImp) {
+                added = r_dlsym_call(R_TIMEOUT, "class_addMethod",
+                                     sub, sel, getAssocImp, typeStr,
+                                     0, 0, 0, 0);
+            }
+            if (typeStr) r_free(typeStr);
+            if (!sel || !typeStr || (added & 0xff) == 0) {
+                printf("[THEMER] model graft: addMethod failed class=%s sel=%s sel=0x%llx added=0x%llx type=%s\n",
+                       subName, sels[i], (unsigned long long)sel,
+                       (unsigned long long)added, types[i]);
+                ok = false;
+            }
+        }
+        if (!ok) {
+            printf("[THEMER] model graft: subclass incomplete %s getAssoc=0x%llx; not registering\n",
+                   subName, (unsigned long long)getAssocImp);
+            continue;
+        }
+        r_dlsym_call(R_TIMEOUT, "objc_registerClassPair",
+                     sub, 0, 0, 0, 0, 0, 0, 0);
+        if (!themer_model_class_is_complete(sub, baseClass)) {
+            printf("[THEMER] model graft: registered %s but overrides missing; trying next\n", subName);
+            continue;
+        }
+        return sub;
     }
-    return sub;
+    return 0;
 }
 
 static bool themer_graft_icon_model(uint64_t icon, uint64_t image,
@@ -1363,6 +1411,34 @@ static bool themer_graft_icon_model(uint64_t icon, uint64_t image,
     }
 
     return true;
+}
+
+static void themer_log_model_method_presence(void)
+{
+    static bool logged = false;
+    if (logged) return;
+    logged = true;
+    const char *classes[] = { "SBIcon", "SBHApplicationIcon", "SBApplicationIcon", "SBIconView", "SBIconImageView" };
+    const char *sels[] = {
+        kThemerModelImageSel4, kThemerModelImageSelAlt4, kThemerModelImageSel3,
+        "setOverrideImage:", "setIconImage:", "_setIconImage:", "iconImageWithInfo:",
+    };
+    for (size_t c = 0; c < sizeof(classes)/sizeof(classes[0]); c++) {
+        uint64_t cls = r_class(classes[c]);
+        if (!r_is_objc_ptr(cls)) continue;
+        for (size_t s = 0; s < sizeof(sels)/sizeof(sels[0]); s++) {
+            uint64_t sel = r_sel(sels[s]);
+            if (!sel) continue;
+            uint64_t m = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod",
+                                      cls, sel, 0, 0, 0, 0, 0, 0);
+            if (!r_is_objc_ptr(m)) continue;
+            uint64_t types = r_dlsym_call(R_TIMEOUT, "method_getTypeEncoding",
+                                          m, 0, 0, 0, 0, 0, 0, 0);
+            char enc[128] = {0};
+            if (r_is_objc_ptr(types)) remote_read(types, enc, sizeof(enc) - 1);
+            printf("[THEMER] model method %s %s enc=%s\n", classes[c], sels[s], enc);
+        }
+    }
 }
 
 static int themer_notify_icon_image_changed(uint64_t icon)
@@ -2277,13 +2353,24 @@ static int themer_collect_list_views(uint64_t listViewCls, uint64_t *lvs, int ca
         else if (r_responds_main(root, "contentView")) folder = r_msg2_main(root, "contentView", 0, 0, 0, 0);
     }
     int nWindows = n;
+    {
+        char rootCls[96] = {0}, folderCls[96] = {0};
+        if (r_is_objc_ptr(root)) themer_read_class_name(root, rootCls, sizeof(rootCls));
+        if (r_is_objc_ptr(folder)) themer_read_class_name(folder, folderCls, sizeof(folderCls));
+        printf("[THEMER] collect roots root=0x%llx(%s) folder=0x%llx(%s)\n",
+               (unsigned long long)root, rootCls,
+               (unsigned long long)folder, folderCls);
+    }
     if (r_is_objc_ptr(folder) && r_responds_main(folder, "iconListViews")) {
         uint64_t lists = r_msg2_main_retained(folder, "iconListViews");
         if (r_is_objc_ptr(lists)) {
             uint64_t more[64];
             int have = cap - n;
             if (have > 64) have = 64;
+            uint64_t propCount = r_msg2_main(lists, "count", 0, 0, 0, 0);
             int added = have > 0 ? r_array_items_of_class(lists, listViewCls, more, have) : 0;
+            printf("[THEMER] collect iconListViews count=%llu sbiList=%d\n",
+                   (unsigned long long)propCount, added);
             for (int i = 0; i < added; i++) {
                 bool dup = false;
                 for (int j = 0; j < n; j++) if (lvs[j] == more[i]) { dup = true; break; }
@@ -2751,6 +2838,7 @@ static bool themer_apply_data_in_session_impl(NSDictionary<NSString *, NSData *>
         // model (without IconServices seeding/shared-cache writes) so pages and
         // icons that SpringBoard creates later (after leaving lara / page swipe)
         // render themed without depending on the foreground view snapshot.
+        themer_log_model_method_presence();
         if (imageDataByBundle.count <= kThemerBulkModelGraftCap) {
             printf("[THEMER] iOS 27 model pass start entries=%lu\n",
                    (unsigned long)imageDataByBundle.count);
