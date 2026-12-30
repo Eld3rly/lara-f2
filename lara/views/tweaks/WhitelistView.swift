@@ -8,6 +8,16 @@
 import SwiftUI
 import Darwin
 
+private typealias SQLOpenV2 = @convention(c) (UnsafePointer<CChar>?, UnsafeMutablePointer<OpaquePointer?>?, Int32, UnsafePointer<CChar>?) -> Int32
+private typealias SQLClose = @convention(c) (OpaquePointer?) -> Int32
+private typealias SQLErrmsg = @convention(c) (OpaquePointer?) -> UnsafePointer<CChar>?
+private typealias SQLFree = @convention(c) (UnsafeMutableRawPointer?) -> Void
+private typealias SQLPrepareV2 = @convention(c) (OpaquePointer?, UnsafePointer<CChar>?, Int32, UnsafeMutablePointer<OpaquePointer?>?, UnsafeMutablePointer<UnsafePointer<CChar>?>?) -> Int32
+private typealias SQLStep = @convention(c) (OpaquePointer?) -> Int32
+private typealias SQLFinalize = @convention(c) (OpaquePointer?) -> Int32
+private typealias SQLColumnInt64 = @convention(c) (OpaquePointer?, Int32) -> Int64
+private typealias SQLBusyTimeout = @convention(c) (OpaquePointer?, Int32) -> Int32
+
 struct WhitelistView: View {
     @ObservedObject private var mgr = laramgr.shared
 
@@ -17,15 +27,27 @@ struct WhitelistView: View {
         let path: String
     }
 
+    private struct ElevatedPath {
+        let path: String
+        let st: stat
+    }
+
     private let misDirectory = "/private/var/db/MobileIdentityData"
     private let files: [wlfile] = [
         .init(name: "Rejections.plist", path: "/private/var/db/MobileIdentityData/Rejections.plist"),
         .init(name: "AuthListBannedUpps.plist", path: "/private/var/db/MobileIdentityData/AuthListBannedUpps.plist"),
         .init(name: "AuthListBannedCdHashes.plist", path: "/private/var/db/MobileIdentityData/AuthListBannedCdHashes.plist"),
     ]
+    private let misDBCandidates: [String] = [
+        "/private/var/MobileDevice/ProvisioningProfiles/mis.db",
+        "/private/var/mobile/Library/MobileDevice/ProvisioningProfiles/mis.db",
+        "/private/var/db/MobileIdentityData/mis.db",
+    ]
 
     @State private var contents: [String: String] = [:]
     @State private var status: String?
+    @State private var misStatus: String = "(not checked)"
+    @State private var misPath: String = "/private/var/MobileDevice/ProvisioningProfiles/mis.db"
     @State private var patching = false
 
     var body: some View {
@@ -53,7 +75,20 @@ struct WhitelistView: View {
                 } header: {
                     Text("Actions")
                 } footer: {
-                    Text("Overwrites MobileIdentityData blacklist files with an empty plist.")
+                    Text("Clears legacy MobileIdentityData plists and the banned profile/CDHash tables in mis.db (iOS 26+).")
+                }.laraCardRow()
+
+                Section {
+                    ScrollView {
+                        Text(misStatus)
+                            .font(.system(size: 13, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    .frame(minHeight: 90)
+                } header: {
+                    Text("mis.db (iOS 26+)")
+                } footer: {
+                    Text(misPath)
                 }.laraCardRow()
 
                 ForEach(files) { f in
@@ -215,8 +250,6 @@ struct WhitelistView: View {
         }
         log("\(path): lstat \(describeStat(lst))")
 
-        // Follow symlinks for type/size diagnostics, but keep the ownership
-        // snapshot so we can restore whatever lstat saw.
         var st = lst
         if (lst.st_mode & S_IFMT) == S_IFLNK {
             var linkBuf = [CChar](repeating: 0, count: 1024)
@@ -274,6 +307,215 @@ struct WhitelistView: View {
         return (data, false, nil)
     }
 
+    // MARK: - mis.db (iOS 26+)
+
+    private func existingMISDBPath() -> String? {
+        for p in misDBCandidates {
+            if let (st, err) = statPath(p), err == 0, (st.st_mode & S_IFMT) == S_IFREG {
+                return p
+            }
+        }
+        return nil
+    }
+
+    private func elevateMISDB(_ path: String) -> [ElevatedPath] {
+        var saved: [ElevatedPath] = []
+        let dirChain = [
+            "/private/var/MobileDevice",
+            "/private/var/MobileDevice/ProvisioningProfiles",
+        ]
+        for d in dirChain {
+            if let (st, err) = statPath(d), err == 0 {
+                guard elevate(d, st: st, requiredBits: 0o700) else {
+                    restoreElevated(saved)
+                    return []
+                }
+                saved.append(ElevatedPath(path: d, st: st))
+            }
+        }
+        for p in [path, path + "-wal", path + "-shm"] {
+            if let (st, err) = statPath(p), err == 0 {
+                guard elevate(p, st: st, requiredBits: 0o600) else {
+                    restoreElevated(saved)
+                    return []
+                }
+                saved.append(ElevatedPath(path: p, st: st))
+            }
+        }
+        return saved
+    }
+
+    private func restoreElevated(_ saved: [ElevatedPath]) {
+        for item in saved.reversed() {
+            restore(item.path, st: item.st)
+        }
+    }
+
+    private func withMISDBAccess<T>(_ path: String, _ body: () -> T) -> T? {
+        let saved = elevateMISDB(path)
+        guard !saved.isEmpty || statPath(path)?.1 == 0 else { return nil }
+        defer { restoreElevated(saved) }
+        return body()
+    }
+
+    private struct SQLiteAPI {
+        let handle: UnsafeMutableRawPointer
+        let openV2: SQLOpenV2
+        let close: SQLClose
+        let errmsg: SQLErrmsg
+        let free: SQLFree
+        let prepareV2: SQLPrepareV2
+        let step: SQLStep
+        let finalize: SQLFinalize
+        let columnInt64: SQLColumnInt64
+        let busyTimeout: SQLBusyTimeout
+
+        static func load() -> SQLiteAPI? {
+            guard let h = dlopen("/usr/lib/libsqlite3.dylib", RTLD_NOW) else {
+                return nil
+            }
+            func sym<T>(_ name: String, _ type: T.Type) -> T? {
+                guard let p = dlsym(h, name) else { return nil }
+                return unsafeBitCast(p, to: T.self)
+            }
+            guard let o = sym("sqlite3_open_v2", SQLOpenV2.self),
+                  let c = sym("sqlite3_close", SQLClose.self),
+                  let e = sym("sqlite3_errmsg", SQLErrmsg.self),
+                  let f = sym("sqlite3_free", SQLFree.self),
+                  let p = sym("sqlite3_prepare_v2", SQLPrepareV2.self),
+                  let s = sym("sqlite3_step", SQLStep.self),
+                  let fin = sym("sqlite3_finalize", SQLFinalize.self),
+                  let col = sym("sqlite3_column_int64", SQLColumnInt64.self),
+                  let bt = sym("sqlite3_busy_timeout", SQLBusyTimeout.self) else {
+                dlclose(h)
+                return nil
+            }
+            return SQLiteAPI(handle: h, openV2: o, close: c, errmsg: e, free: f,
+                             prepareV2: p, step: s, finalize: fin,
+                             columnInt64: col, busyTimeout: bt)
+        }
+    }
+
+    private func sqlRun(_ db: OpaquePointer, _ api: SQLiteAPI, _ sql: String) -> String? {
+        var stmt: OpaquePointer?
+        let rc = sql.withCString { api.prepareV2(db, $0, -1, &stmt, nil) }
+        if rc != 0 {
+            return "prepare rc=\(rc) \(api.errmsg(db).map { String(cString: $0) } ?? "unknown")"
+        }
+        defer { _ = api.finalize(stmt) }
+        while true {
+            let r = api.step(stmt)
+            if r == 100 { continue } // SQLITE_ROW
+            if r == 101 { return nil } // SQLITE_DONE
+            return "step rc=\(r) \(api.errmsg(db).map { String(cString: $0) } ?? "unknown")"
+        }
+    }
+
+    private func sqlScalar(_ db: OpaquePointer, _ api: SQLiteAPI, _ sql: String) -> Int64? {
+        var stmt: OpaquePointer?
+        let rc = sql.withCString { api.prepareV2(db, $0, -1, &stmt, nil) }
+        if rc != 0 { return nil }
+        defer { _ = api.finalize(stmt) }
+        if api.step(stmt) == 100 {
+            return api.columnInt64(stmt, 0)
+        }
+        return nil
+    }
+
+    private func openMISDB(_ path: String, _ api: SQLiteAPI) -> (OpaquePointer?, String?) {
+        var db: OpaquePointer?
+        let flags: Int32 = 0x00000002 | 0x00010000 // READWRITE | FULLMUTEX
+        let rc = path.withCString { api.openV2($0, &db, flags, nil) }
+        if rc != 0 {
+            let msg = db.flatMap { api.errmsg($0) }.map { String(cString: $0) } ?? "rc=\(rc)"
+            if let d = db { _ = api.close(d) }
+            return (nil, "open rc=\(rc) \(msg)")
+        }
+        _ = api.busyTimeout(db, 2000)
+        return (db, nil)
+    }
+
+    private func misDBSummary(_ db: OpaquePointer, _ api: SQLiteAPI) -> String {
+        let prof = sqlScalar(db, api, "SELECT COUNT(*) FROM banned_profile_uuids")
+        let cdh = sqlScalar(db, api, "SELECT COUNT(*) FROM banned_cdhashes")
+        let rej = sqlScalar(db, api, "SELECT COUNT(*) FROM online_auth WHERE is_rejected != 0 OR is_rejected_by_whole_profile != 0")
+        func fmt(_ v: Int64?) -> String { v.map(String.init) ?? "n/a" }
+        return "banned_profile_uuids=\(fmt(prof)) banned_cdhashes=\(fmt(cdh)) online_auth_rejected=\(fmt(rej))"
+    }
+
+    private func loadMISDBStatus() -> String {
+        guard let path = existingMISDBPath() else {
+            let tried = misDBCandidates.joined(separator: ", ")
+            log("mis.db not found; tried \(tried)")
+            return "mis.db not found. Tried: \(tried)"
+        }
+        misPath = path
+        log("mis.db using \(path)")
+        guard let api = SQLiteAPI.load() else {
+            log("libsqlite3.dylib unavailable")
+            return "mis.db found at \(path) but libsqlite3.dylib unavailable"
+        }
+        defer { dlclose(api.handle) }
+        let result = withMISDBAccess(path) { () -> String in
+            let opened = openMISDB(path, api)
+            guard let db = opened.0 else {
+                return "mis.db open failed: \(opened.1 ?? "unknown")"
+            }
+            defer { _ = api.close(db) }
+            let summary = misDBSummary(db, api)
+            log("mis.db status: \(summary)")
+            return "\(path)\n\(summary)"
+        }
+        return result ?? "mis.db access failed (could not elevate \(path))"
+    }
+
+    private func clearMISDB() -> String {
+        guard let path = existingMISDBPath() else {
+            log("mis.db clear: not found")
+            return "mis.db not found"
+        }
+        misPath = path
+        guard let api = SQLiteAPI.load() else {
+            return "libsqlite3.dylib unavailable"
+        }
+        defer { dlclose(api.handle) }
+        let result = withMISDBAccess(path) { () -> String in
+            let opened = openMISDB(path, api)
+            guard let db = opened.0 else {
+                return "mis.db open failed: \(opened.1 ?? "unknown")"
+            }
+            defer { _ = api.close(db) }
+            let before = misDBSummary(db, api)
+            log("mis.db before: \(before)")
+
+            var errors: [String] = []
+            let statements = [
+                "DELETE FROM banned_profile_uuids;",
+                "DELETE FROM banned_cdhashes;",
+                "UPDATE online_auth SET is_rejected=0, is_rejected_by_whole_profile=0 WHERE is_rejected != 0 OR is_rejected_by_whole_profile != 0;",
+                "PRAGMA wal_checkpoint(TRUNCATE);",
+            ]
+            for sql in statements {
+                if let err = sqlRun(db, api, sql) {
+                    // Older schemas may not have all tables; keep going.
+                    log("mis.db statement failed: \(sql) -> \(err)")
+                    if !err.contains("no such table") && !sql.hasPrefix("PRAGMA") {
+                        errors.append(err)
+                    }
+                }
+            }
+            let after = misDBSummary(db, api)
+            log("mis.db after: \(after)")
+            if !errors.isEmpty {
+                return "mis.db clear had errors: \(errors.joined(separator: "; ")); before: \(before); after: \(after)"
+            }
+            return "mis.db cleared (\(before) -> \(after))"
+        }
+        let msg = result ?? "mis.db access failed (could not elevate \(path))"
+        log("mis.db clear result: \(msg)")
+        return msg
+    }
+
     // MARK: - Actions
 
     private func loadall() {
@@ -292,6 +534,8 @@ struct WhitelistView: View {
                     log("\(f.name): missing (ENOENT)")
                 } else if let data = read.data {
                     result[f.path] = render(data: data)
+                } else if let err = read.error, err.contains("path is a directory") {
+                    result[f.path] = "(legacy plist path is a directory on this iOS build — cleared via mis.db below)"
                 } else {
                     result[f.path] = "(failed to read: \(read.error ?? "unknown"))"
                 }
@@ -307,6 +551,7 @@ struct WhitelistView: View {
             }
             contents = missing
         }
+        misStatus = loadMISDBStatus()
     }
 
     private func writeRegularFile(path: String, data: Data) -> String {
@@ -363,99 +608,89 @@ struct WhitelistView: View {
             return
         }
 
-        guard let (dirStat, dirErr) = statPath(misDirectory), dirErr == 0 else {
-            status = "MobileIdentityData directory not found"
-            return
-        }
-        log("patch: \(misDirectory): lstat \(describeStat(dirStat))")
-        if dirStat.st_mode & S_IFMT != S_IFDIR {
-            let msg = "\(misDirectory) is not a directory (\(describeStat(dirStat)))"
-            log("patch: \(msg)")
-            status = msg
-            return
-        }
-        let dirElevated = elevate(misDirectory, st: dirStat, requiredBits: 0o700)
-        defer {
-            if dirElevated || dirStat.st_uid != getuid() || dirStat.st_gid != getgid() {
-                restore(misDirectory, st: dirStat)
-            }
-        }
-        guard dirElevated else {
-            status = "Failed to get access to MobileIdentityData directory"
-            return
-        }
-        log("patch: \(misDirectory) contents: \(listDirectory(misDirectory))")
-
         var failures: [String] = []
         var patched = 0
         var missing = 0
+        var legacyDirs = 0
+        var misMessage = ""
 
-        for f in files {
-            guard let (lst, err) = statPath(f.path) else {
-                failures.append("\(f.name): stat failed")
-                continue
-            }
-            if err == ENOENT {
-                missing += 1
-                log("\(f.name): missing, skipped")
-                continue
-            }
-            if err != 0 {
-                failures.append("\(f.name): lstat errno=\(err)")
-                continue
-            }
-            log("patch: \(f.name): lstat \(describeStat(lst))")
+        if let (dirStat, dirErr) = statPath(misDirectory), dirErr == 0 {
+            log("patch: \(misDirectory): lstat \(describeStat(dirStat))")
+            if dirStat.st_mode & S_IFMT != S_IFDIR {
+                failures.append("MobileIdentityData is not a directory")
+            } else if elevate(misDirectory, st: dirStat, requiredBits: 0o700) {
+                log("patch: \(misDirectory) contents: \(listDirectory(misDirectory))")
+                for f in files {
+                    guard let (lst, err) = statPath(f.path) else {
+                        failures.append("\(f.name): stat failed")
+                        continue
+                    }
+                    if err == ENOENT {
+                        missing += 1
+                        log("\(f.name): missing, skipped")
+                        continue
+                    }
+                    if err != 0 {
+                        failures.append("\(f.name): lstat errno=\(err)")
+                        continue
+                    }
+                    log("patch: \(f.name): lstat \(describeStat(lst))")
 
-            var st = lst
-            if (lst.st_mode & S_IFMT) == S_IFLNK {
-                var sst = stat()
-                if stat(f.path, &sst) == 0 { st = sst }
-            }
-            if (st.st_mode & S_IFMT) == S_IFDIR {
-                let elevated = elevate(f.path, st: lst, requiredBits: 0o700)
-                let listing = listDirectory(f.path)
-                if elevated { restore(f.path, st: lst) }
-                let msg = "path is a directory, not a plist file (entries: \(listing))"
-                log("\(f.name): \(msg)")
-                failures.append("\(f.name): \(msg)")
-                continue
-            }
-            if (st.st_mode & S_IFMT) != S_IFREG {
-                let msg = "path is \(fileTypeName(st.st_mode)), not a regular file"
-                log("\(f.name): \(msg)")
-                failures.append("\(f.name): \(msg)")
-                continue
-            }
-            guard elevate(f.path, st: lst, requiredBits: 0o600) else {
-                failures.append("\(f.name): could not chown/chmod")
-                continue
-            }
-            var result = writeRegularFile(path: f.path, data: data)
-            if !result.hasPrefix("ok") {
-                log("\(f.name): direct write failed (\(result)); trying vfs")
-                let vfsOK = mgr.vfsoverwritewithdata(target: f.path, data: data)
-                result = vfsOK ? "ok (vfs overwrite)" : "\(result), vfs overwrite failed"
-            }
-            restore(f.path, st: lst)
-            if result.hasPrefix("ok") {
-                patched += 1
-                log("\(f.name): patched (\(result))")
+                    var st = lst
+                    if (lst.st_mode & S_IFMT) == S_IFLNK {
+                        var sst = stat()
+                        if stat(f.path, &sst) == 0 { st = sst }
+                    }
+                    if (st.st_mode & S_IFMT) == S_IFDIR {
+                        legacyDirs += 1
+                        log("\(f.name): legacy path is a directory on this iOS build, skipped (using mis.db)")
+                        continue
+                    }
+                    if (st.st_mode & S_IFMT) != S_IFREG {
+                        let msg = "path is \(fileTypeName(st.st_mode)), not a regular file"
+                        log("\(f.name): \(msg)")
+                        failures.append("\(f.name): \(msg)")
+                        continue
+                    }
+                    guard elevate(f.path, st: lst, requiredBits: 0o600) else {
+                        failures.append("\(f.name): could not chown/chmod")
+                        continue
+                    }
+                    var result = writeRegularFile(path: f.path, data: data)
+                    if !result.hasPrefix("ok") {
+                        log("\(f.name): direct write failed (\(result)); trying vfs")
+                        let vfsOK = mgr.vfsoverwritewithdata(target: f.path, data: data)
+                        result = vfsOK ? "ok (vfs overwrite)" : "\(result), vfs overwrite failed"
+                    }
+                    restore(f.path, st: lst)
+                    if result.hasPrefix("ok") {
+                        patched += 1
+                        log("\(f.name): patched (\(result))")
+                    } else {
+                        failures.append("\(f.name): \(result)")
+                        log("\(f.name): patch failed (\(result))")
+                    }
+                }
+                restore(misDirectory, st: dirStat)
             } else {
-                failures.append("\(f.name): \(result)")
-                log("\(f.name): patch failed (\(result))")
-            }
-        }
-
-        if failures.isEmpty {
-            if patched == 0 {
-                status = missing > 0
-                    ? "No MobileIdentityData plist files exist on this iOS build."
-                    : "No files patched."
-            } else {
-                status = "Patched \(patched) file(s)!"
+                failures.append("MobileIdentityData: could not chown/chmod")
             }
         } else {
-            status = "Failed to patch: \(failures.joined(separator: ", "))"
+            log("patch: \(misDirectory) not found, trying mis.db only")
+        }
+
+        misMessage = clearMISDB()
+
+        if failures.isEmpty {
+            if patched > 0 {
+                status = "Patched \(patched) legacy plist(s). \(misMessage)"
+            } else if legacyDirs > 0 || missing > 0 || !misMessage.hasPrefix("mis.db not found") {
+                status = misMessage
+            } else {
+                status = "No MobileIdentityData plist files exist on this iOS build. \(misMessage)"
+            }
+        } else {
+            status = "Failed to patch: \(failures.joined(separator: ", ")) | \(misMessage)"
         }
 
         loadall()
