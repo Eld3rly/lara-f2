@@ -1710,3 +1710,36 @@ bool r_read_nsstring(uint64_t str, char *out, size_t outLen)
     return copied;
 }
 
+bool ch_r_read_cstring(uint64_t addr, char *out, size_t outLen)
+{
+    if (!addr || !out || outLen < 2) return false;
+    out[0] = '\0';
+    uint64_t len = r_dlsym_call(R_TIMEOUT, "strlen", addr, 0, 0, 0, 0, 0, 0, 0);
+    if (!r_last_call_ok() || len == 0 || len >= outLen) return false;
+    if (!ch_remote_read(addr, out, len)) return false;
+    out[len] = '\0';
+    return true;
+}
+
+bool ch_r_object_class_name(uint64_t obj, char *out, size_t outLen)
+{
+    if (!obj || !out || outLen < 2) return false;
+    uint64_t cls = r_dlsym_call(R_TIMEOUT, "object_getClass", obj, 0, 0, 0, 0, 0, 0, 0);
+    if (!cls) return false;
+    uint64_t nm = r_dlsym_call(R_TIMEOUT, "class_getName", cls, 0, 0, 0, 0, 0, 0, 0);
+    return ch_r_read_cstring(nm, out, outLen);
+}
+
+bool ch_r_method_type_encoding(uint64_t obj, const char *selName, char *out, size_t outLen)
+{
+    if (!obj || !selName || !out || outLen < 2) return false;
+    uint64_t sel = r_sel(selName);
+    if (!sel) return false;
+    uint64_t cls = r_dlsym_call(R_TIMEOUT, "object_getClass", obj, 0, 0, 0, 0, 0, 0, 0);
+    if (!cls) return false;
+    uint64_t method = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod", cls, sel, 0, 0, 0, 0, 0, 0);
+    if (!method) return false;
+    uint64_t enc = r_dlsym_call(R_TIMEOUT, "method_getTypeEncoding", method, 0, 0, 0, 0, 0, 0, 0);
+    return ch_r_read_cstring(enc, out, outLen);
+}
+

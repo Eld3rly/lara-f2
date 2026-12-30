@@ -326,8 +326,8 @@ struct RepoTweakDetailView: View {
     }
 
     private func loadParams() {
-        guard let script = store.cachedScript(url: url, tweakID: tweakID) else { return }
-        let parsed = JSTweakParams.parse(script)
+        let parsed = store.params(url: url, tweakID: tweakID)
+        guard !parsed.isEmpty || store.cachedScript(url: url, tweakID: tweakID) != nil else { return }
         params = parsed
         let existing = store.values(url: url, tweakID: tweakID)
         values = JSTweakParams.defaultValues(for: parsed, existing: existing)

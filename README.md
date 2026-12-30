@@ -60,6 +60,7 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   Build 2.2.0 also stops the logger from dropping our own `[terminus]`/`[libkrw]`/`(offs)`/
   `[run]`/`[unblacklist]` lines when their error text contains `com.apple`,
   `Error Domain=` or `NSError` fragments.
+- **jinsb-compatible JS bridge (dev builds)**: `RepoTweaks` now accepts real jinsb `repo.json` sources (`packages[]`, per-package JSON with `script` + `prefs`), maps jinsb `prefs` to lara's parameter UI, and exposes a proxy bridge for `cls()`, `views()`, `obj.method_()/call()`, `after/every` (real stop functions), `pref/onPrefs`, `onSwitch`, `whenGone`, and `device`. `hook()` is intentionally rejected with a clear JS error because in-process method swizzling is required; scripts that rely on it fail visibly. Based on the jinsb API by 34306.
 - **ANE cache cleanup / storage growth fix (2.2.1)**: earlier lara-f2 and fork builds
   (including Better lara-f2 before build 147) generated a new compiler-clone package and
   compile key for every ANE model load. `aned`/`ANECompilerService` kept those compiled

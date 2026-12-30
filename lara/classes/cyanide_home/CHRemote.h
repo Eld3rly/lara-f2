@@ -164,6 +164,9 @@ uint64_t r_invocation_retained(uint64_t sample, const char *selName,
                                const void *arg, size_t argSize);
 bool     r_invocation_invoke_main(uint64_t inv, uint64_t target);
 bool     r_read_nsstring(uint64_t str, char *out, size_t outLen);
+bool     ch_r_read_cstring(uint64_t addr, char *out, size_t outLen);
+bool     ch_r_object_class_name(uint64_t obj, char *out, size_t outLen);
+bool     ch_r_method_type_encoding(uint64_t obj, const char *selName, char *out, size_t outLen);
 
 // Low-level memory helpers on the active session.
 bool     ch_remote_read(uint64_t src, void *dst, uint64_t size);

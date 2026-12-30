@@ -127,9 +127,9 @@ struct InstallerPackageDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard package.kind == .repoTweak,
-                  let url = package.repoURL, let tid = package.repoTweakID,
-                  let script = store.cachedScript(url: url, tweakID: tid) else { return }
-            let parsed = JSTweakParams.parse(script)
+                  let url = package.repoURL, let tid = package.repoTweakID else { return }
+            let parsed = store.params(url: url, tweakID: tid)
+            guard !parsed.isEmpty || store.cachedScript(url: url, tweakID: tid) != nil else { return }
             params = parsed
             values = JSTweakParams.defaultValues(for: parsed, existing: store.values(url: url, tweakID: tid))
         }

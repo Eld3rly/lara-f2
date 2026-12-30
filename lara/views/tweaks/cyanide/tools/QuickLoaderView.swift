@@ -262,6 +262,22 @@ struct JSTweakParamControl: View {
                 get: { JSTweakParams.boolValue(values[param.name] ?? param.defaultValue) },
                 set: { values[param.name] = $0 ? "true" : "false" }
             ))
+        case .choice:
+            HStack {
+                Text(param.label)
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { values[param.name] ?? param.defaultValue },
+                    set: { values[param.name] = $0 }
+                )) {
+                    ForEach(param.options, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden()
+            }
+        case .note:
+            Text(param.label)
+                .font(.caption)
+                .foregroundColor(.secondary)
         case .text, .color:
             HStack {
                 Text(param.label)
