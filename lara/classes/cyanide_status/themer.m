@@ -436,9 +436,10 @@ static bool themer_ensure_iconservices_loaded(void)
 static NSData *themer_rounded_png_data(NSData *bytes, const char *label)
 {
     if (!bytes || bytes.length == 0 || bytes.length > kThemerMaxPngBytes) return bytes;
-    // The iOS 27 path draws through a masked overlay in SpringBoard; avoid
-    // running UIKit image rendering on lara's background worker.
-    if (themer_host_ios_major() >= 27) return bytes;
+    // iOS 27 renders theme icons through the grafted SBIcon model result,
+    // bypassing SpringBoard's own squircle mask, so round the PNG itself (same
+    // 22.5% corner radius as the iOS 26 path and the overlay mask). The old
+    // overlay-only path skipped this because its UIImageView clipped corners.
     // Header-declared dimensions are checked before any decode/render: a tiny
     // PNG can declare a huge canvas (review F-12). Rejected bytes are also
     // refused by themer_build_remote_uiimage_from_data.
@@ -1413,6 +1414,24 @@ static bool themer_graft_icon_model(uint64_t icon, uint64_t image,
     return true;
 }
 
+// Copy a target C string through a target-heap copy (malloc/strdup inside
+// SpringBoard). Never remote_read a dyld-cache/__TEXT address directly on MTE
+// wide-VA: that takes the kernel vm_map page lookup path and can panic the
+// kernel with a tag check fault. malloc pointers are tagged, so the shared
+// page target-copy path is used instead.
+static bool themer_read_target_cstr(uint64_t addr, char *out, size_t outLen)
+{
+    if (!out || outLen == 0) return false;
+    out[0] = '\0';
+    if (!r_is_objc_ptr(addr)) return false;
+    uint64_t heap = r_dlsym_call(R_TIMEOUT, "strdup", addr, 0, 0, 0, 0, 0, 0, 0);
+    if (!r_is_objc_ptr(heap)) return false;
+    bool ok = remote_read(heap, out, outLen - 1);
+    out[outLen - 1] = '\0';
+    r_free(heap);
+    return ok;
+}
+
 static void themer_log_model_method_presence(void)
 {
     static bool logged = false;
@@ -1435,10 +1454,11 @@ static void themer_log_model_method_presence(void)
             uint64_t types = r_dlsym_call(R_TIMEOUT, "method_getTypeEncoding",
                                           m, 0, 0, 0, 0, 0, 0, 0);
             char enc[128] = {0};
-            if (r_is_objc_ptr(types)) remote_read(types, enc, sizeof(enc) - 1);
+            if (r_is_objc_ptr(types)) themer_read_target_cstr(types, enc, sizeof(enc));
             printf("[THEMER] model method %s %s enc=%s\n", classes[c], sels[s], enc);
         }
     }
+    fflush(stdout);
 }
 
 static int themer_notify_icon_image_changed(uint64_t icon)
