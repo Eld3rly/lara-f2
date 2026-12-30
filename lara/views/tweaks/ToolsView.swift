@@ -283,9 +283,14 @@ struct ToolsView: View {
 
                             let wr = dsc_kwrite_make_writable(&ctx)
                             if wr == 0 {
-                                lines.append("writable: YES (kRW active)")
+                                let mode = dsc_kwrite_is_global(&ctx) ? "GLOBAL" : "LOCAL"
+                                lines.append("writable: YES (\(mode))")
+                            } else if wr == -2 {
+                                lines.append("writable: NO (VFS not ready)")
+                            } else if wr == -3 {
+                                lines.append("writable: NO (patchentryprot failed)")
                             } else {
-                                lines.append("writable: NO (rc=\(wr), needs \(mgr.vfsready ? "kRW" : "exploit"))")
+                                lines.append("writable: NO (init error)")
                             }
 
                             dsc_kwrite_destroy(&ctx)
