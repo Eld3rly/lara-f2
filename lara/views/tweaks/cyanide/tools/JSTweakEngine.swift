@@ -15,6 +15,20 @@ import UIKit
 let cyRemoteLock = NSRecursiveLock()
 private let cyMaterialKitAssetsPath = "/System/Library/PrivateFrameworks/MaterialKit.framework/Assets.car"
 
+private final class JinsbHook {
+    let className: String
+    let selector: String
+    let fn: JSValue
+    var lastArgs: [JSValue] = []
+    var hasLastArgs = false
+
+    init(className: String, selector: String, fn: JSValue) {
+        self.className = className
+        self.selector = selector
+        self.fn = fn
+    }
+}
+
 final class JSTweakEngine {
     private let label: String
     private let queue: DispatchQueue
@@ -36,6 +50,8 @@ final class JSTweakEngine {
     private var jinsbWhenGone: [(target: UInt64, selector: String, arg: UInt64)] = []
     private var jinsbRetained: [UInt64] = []
     private var jinsbTypeCache: [String: String] = [:]
+    private var jinsbHooks: [JinsbHook] = []
+    private var hookRefreshTimer: DispatchSourceTimer?
 
     init(label: String) {
         self.label = label
@@ -79,10 +95,13 @@ final class JSTweakEngine {
         stateLock.lock()
         let sources = timers.values
         timers.removeAll()
+        let hookTimer = hookRefreshTimer
+        hookRefreshTimer = nil
         stateLock.unlock()
         for source in sources {
             source.cancel()
         }
+        hookTimer?.cancel()
     }
 
     private func bumpGeneration(shuttingDown down: Bool) -> UInt64 {
@@ -110,11 +129,18 @@ final class JSTweakEngine {
         queue.async { [weak self] in
             guard let self else { return }
             guard self.isActive(gen) else { return }
+            guard ch_remote_begin_operation() else {
+                self.log("[\(name)] skipped: lifecycle is draining RemoteCall")
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
+            defer { ch_remote_end_operation() }
             self.withState {
                 self.jinsbPrefsHandlers.removeAll()
                 self.jinsbSwitchHandlers.removeAll()
                 self.jinsbWhenGone.removeAll()
                 self.jinsbRetained.removeAll()
+                self.jinsbHooks.removeAll()
             }
             self.log("[\(name)] initializing JS environment")
             let ctx = JSContext()
@@ -143,24 +169,28 @@ final class JSTweakEngine {
     func stop(completion: (() -> Void)? = nil) {
         queue.async { [weak self] in
             guard let self else { DispatchQueue.main.async { completion?() }; return }
-            let ctx = self.withState { self.context }
-            let switches = self.withState { self.jinsbSwitchHandlers }
-            if let ctx {
-                for fn in switches {
-                    _ = fn.call(withArguments: [false])
-                    if ctx.exception != nil { ctx.exception = nil }
+            let op = ch_remote_begin_operation()
+            if op {
+                let ctx = self.withState { self.context }
+                let switches = self.withState { self.jinsbSwitchHandlers }
+                if let ctx {
+                    for fn in switches {
+                        _ = fn.call(withArguments: [false])
+                        if ctx.exception != nil { ctx.exception = nil }
+                    }
                 }
+                self.applyWhenGone()
             }
-            self.applyWhenGone()
             _ = self.bumpGeneration(shuttingDown: true)
             self.cancelAllTimers()
             let retained = self.withState { self.jinsbRetained }
             // Never schedule main-thread releases while lara is backgrounded
             // or tearing RemoteCall down; leaking a few handles in SpringBoard
             // is far cheaper than a deadlocked main run loop.
-            if self.activeRemote() != nil {
+            if op, self.activeRemote() != nil {
                 for h in retained where h != 0 { ch_r_release_main_async(h) }
             }
+            if op { ch_remote_end_operation() }
             self.withState {
                 self.context = nil
                 self.selCache.removeAll()
@@ -170,6 +200,7 @@ final class JSTweakEngine {
                 self.jinsbSwitchHandlers.removeAll()
                 self.jinsbWhenGone.removeAll()
                 self.jinsbRetained.removeAll()
+                self.jinsbHooks.removeAll()
             }
             DispatchQueue.main.async { completion?() }
         }
@@ -182,6 +213,8 @@ final class JSTweakEngine {
         queue.async { [weak self] in
             guard let self else { return }
             guard let ctx = self.withState({ self.context }) else { return }
+            guard ch_remote_begin_operation() else { return }
+            defer { ch_remote_end_operation() }
             let handlers = self.withState { self.jinsbPrefsHandlers }
             for fn in handlers {
                 _ = fn.call(withArguments: [])
@@ -198,6 +231,8 @@ final class JSTweakEngine {
         queue.async { [weak self] in
             guard let self else { return }
             guard let ctx = self.withState({ self.context }) else { return }
+            guard ch_remote_begin_operation() else { return }
+            defer { ch_remote_end_operation() }
             let handlers = self.withState { self.jinsbSwitchHandlers }
             for fn in handlers {
                 _ = fn.call(withArguments: [NSNumber(value: active)])
@@ -347,6 +382,19 @@ final class JSTweakEngine {
         n > 6 ? a[6] : undefined, n > 7 ? a[7] : undefined);
     }
     function cls(name) { var h = __cls(String(name)); return (h && h !== '0x0') ? __wrap(h) : null; }
+    function __runHook(fn, h, s) {
+      var args = Array.prototype.slice.call(arguments, 3);
+      function orig() {
+        var oa = Array.prototype.slice.call(arguments);
+        var n = oa.length;
+        return __sendRawN(h, s, n,
+          n > 0 ? oa[0] : undefined, n > 1 ? oa[1] : undefined,
+          n > 2 ? oa[2] : undefined, n > 3 ? oa[3] : undefined,
+          n > 4 ? oa[4] : undefined, n > 5 ? oa[5] : undefined,
+          n > 6 ? oa[6] : undefined, n > 7 ? oa[7] : undefined);
+      }
+      return fn.apply(null, [__wrap(h), orig].concat(args));
+    }
     function hook(c, sel, fn) { return __hook(String(c), String(sel), fn); }
     function views(name) {
       var arr = __views(String(name));
@@ -721,8 +769,77 @@ final class JSTweakEngine {
         return (data, nil)
     }
 
+    private func findJinsbHook(target: UInt64, selector: String) -> JinsbHook? {
+        let hooks = withState { self.jinsbHooks }
+        guard !hooks.isEmpty else { return nil }
+        let clsName = jinsbClassName(target)
+        for hook in hooks where hook.selector == selector {
+            if hook.className == clsName || jinsbIsKind(target, hook.className) {
+                return hook
+            }
+        }
+        return nil
+    }
+
+    private func invokeJinsbHook(_ hook: JinsbHook, target: UInt64, args: [JSValue], ctx: JSContext) -> JSValue {
+        guard let helper = ctx.objectForKeyedSubscript("__runHook") else {
+            return JSValue(undefinedIn: ctx)
+        }
+        var callArgs: [Any] = [hook.fn, hexString(target), hook.selector]
+        callArgs.append(contentsOf: args.prefix(8).map { $0 as Any })
+        let result = helper.call(withArguments: callArgs)
+        if ctx.exception != nil {
+            log("[\(label)] hook \(hook.className).\(hook.selector) error: \(ctx.exception!.toString() ?? "?")")
+            ctx.exception = nil
+            return JSValue(undefinedIn: ctx)
+        }
+        return result ?? JSValue(undefinedIn: ctx)
+    }
+
+    private func ensureHookRefreshTimer(gen: UInt64) {
+        stateLock.lock()
+        let exists = hookRefreshTimer != nil
+        if !exists {
+            let source = DispatchSource.makeTimerSource(queue: queue)
+            source.schedule(deadline: .now() + 1.0, repeating: 1.0, leeway: .milliseconds(80))
+            source.setEventHandler { [weak self] in
+                guard let self, self.isActive(gen), self.activeRemote() != nil else { return }
+                guard ch_remote_begin_operation() else { return }
+                defer { ch_remote_end_operation() }
+                self.refreshJinsbHooks(gen: gen)
+            }
+            hookRefreshTimer = source
+            stateLock.unlock()
+            source.resume()
+        } else {
+            stateLock.unlock()
+        }
+    }
+
+    private func refreshJinsbHooks(gen: UInt64) {
+        let hooks = withState { self.jinsbHooks }
+        guard !hooks.isEmpty, let ctx = withState({ self.context }) else { return }
+        for hook in hooks where hook.hasLastArgs {
+            let cls = hook.className.withCString { ch_r_class($0) }
+            guard cls != 0 else { continue }
+            var out = [UInt64](repeating: 0, count: 128)
+            cyRemoteLock.lock()
+            let n = out.withUnsafeMutableBufferPointer { buf -> Int32 in
+                return ch_collect_views_in_windows_main(cls, buf.baseAddress, 128)
+            }
+            cyRemoteLock.unlock()
+            guard n > 0 else { continue }
+            for i in 0..<Int(min(n, 128)) {
+                let view = out[i]
+                guard view != 0 else { continue }
+                _ = invokeJinsbHook(hook, target: view, args: hook.lastArgs, ctx: ctx)
+            }
+        }
+    }
+
     private func jinsbSend(target: UInt64, selectorName: String, argCount: Int,
-                           argValues: [JSValue], ctx: JSContext, gen: UInt64) -> JSValue {
+                           argValues: [JSValue], ctx: JSContext, gen: UInt64,
+                           allowHook: Bool = true) -> JSValue {
         guard target != 0, withState({ !shuttingDown && generation == gen }) else {
             return JSValue(undefinedIn: ctx)
         }
@@ -731,6 +848,11 @@ final class JSTweakEngine {
         defer { cyRemoteLock.unlock() }
         guard let selName = jinsbResolveSelector(target: target, name: selectorName, argCount: argCount) else {
             return JSValue(undefinedIn: ctx)
+        }
+        if allowHook, let hook = findJinsbHook(target: target, selector: selName) {
+            hook.lastArgs = Array(argValues.prefix(8))
+            hook.hasLastArgs = true
+            return invokeJinsbHook(hook, target: target, args: hook.lastArgs, ctx: ctx)
         }
         // Class pointers respond to +description; use the raw call directly
         // so String(clsProxy) returns the real class name.
@@ -873,6 +995,23 @@ final class JSTweakEngine {
         }
         install("__sendN", sendBlock, in: ctx)
 
+        let rawSendBlock: @convention(block) (JSValue, JSValue, JSValue,
+                                              JSValue, JSValue, JSValue, JSValue, JSValue,
+                                              JSValue, JSValue, JSValue) -> JSValue = {
+            [weak self] targetVal, selVal, countVal,
+            a0, a1, a2, a3, a4, a5, a6, a7 in
+            guard let self, self.isActive(gen) else { return JSValue(undefinedIn: ctx) }
+            var target = self.jsToU64(targetVal)
+            if target == 0, let h = targetVal.forProperty("__h") { target = self.jsToU64(h) }
+            let selName = selVal.toString() ?? ""
+            let n = max(0, min(8, Int(countVal.toInt32())))
+            let vals = [a0, a1, a2, a3, a4, a5, a6, a7]
+            return self.jinsbSend(target: target, selectorName: selName, argCount: n,
+                                  argValues: Array(vals.prefix(n)), ctx: ctx, gen: gen,
+                                  allowHook: false)
+        }
+        install("__sendRawN", rawSendBlock, in: ctx)
+
         let viewsBlock: @convention(block) (JSValue) -> JSValue = { [weak self] classNameVal in
             let arr = JSValue(newArrayIn: ctx)!
             guard let self, self.isActive(gen), self.activeRemote() != nil else { return arr }
@@ -908,13 +1047,24 @@ final class JSTweakEngine {
         }
         install("__views", viewsBlock, in: ctx)
 
-        let hookBlock: @convention(block) (JSValue, JSValue, JSValue) -> Bool = { [weak self] clsVal, selVal, _ in
-            guard let self else { return false }
-            let c = clsVal.toString() ?? "?"
-            let s = selVal.toString() ?? "?"
-            let msg = "hook(\(c), \(s)) requires in-process method hooking; unavailable through RemoteCall"
-            self.log("[\(name)] \(msg)")
-            ctx.exception = JSValue(newErrorFromMessage: msg, in: ctx)
+        let hookBlock: @convention(block) (JSValue, JSValue, JSValue) -> Bool = { [weak self] clsVal, selVal, fnVal in
+            guard let self, self.isActive(gen), fnVal.isObject else { return false }
+            let c = clsVal.toString() ?? ""
+            var s = selVal.toString() ?? ""
+            if !c.isEmpty, !s.isEmpty {
+                if !s.contains(":") && s.hasSuffix("_") {
+                    s.removeLast()
+                    s.append(":")
+                }
+                let hook = JinsbHook(className: c, selector: s, fn: fnVal)
+                self.withState {
+                    self.jinsbHooks.removeAll { $0.className == c && $0.selector == s }
+                    self.jinsbHooks.append(hook)
+                }
+                self.ensureHookRefreshTimer(gen: gen)
+                self.log("[\(name)] hook \(c).\(s) emulated via JS proxy + 1s view refresh (native calls not swizzled)")
+                return true
+            }
             return false
         }
         install("__hook", hookBlock, in: ctx)
@@ -1168,6 +1318,8 @@ final class JSTweakEngine {
         }
         source.setEventHandler { [weak self] in
             guard let self, self.isActive(gen) else { return }
+            guard ch_remote_begin_operation() else { return }
+            defer { ch_remote_end_operation() }
             if !repeating {
                 self.clearTimer(id: id, cancel: false)
                 source.cancel()
