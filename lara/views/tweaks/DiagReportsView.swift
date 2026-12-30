@@ -293,15 +293,33 @@ struct ANECacheView: View {
             let rc = ane_cache_clean_progress(&out, totalBytes, totalItems) { phase, fraction, doneBytes, tBytes, doneItems, tItems in
                 applyProgress(phase, fraction, doneBytes, tBytes, doneItems, tItems)
             }
-            var after = ane_cache_stats_t()
-            if rc == 0 {
-                progress.phase = "Refreshing ANE cache"
-                _ = ane_cache_scan_progress(&after) { phase, fraction, doneBytes, tBytes, doneItems, tItems in
-                    applyProgress(phase, fraction, doneBytes, tBytes, doneItems, tItems)
-                }
-            }
             DispatchQueue.main.async {
-                stats = after
+                if rc == 0 && out.failed_items == 0 {
+                    let old = stats
+                    var updated = old
+                    let vaultBytes = old.lara_clone_bytes + old.lara_asset_bytes
+                    let vaultFiles = old.lara_clone_files + old.lara_asset_files
+                    updated.ane_total_bytes = old.ane_total_bytes > vaultBytes
+                        ? old.ane_total_bytes - vaultBytes : 0
+                    updated.ane_total_files = old.ane_total_files > vaultFiles
+                        ? old.ane_total_files - vaultFiles : 0
+                    updated.lara_clone_bytes = 0
+                    updated.lara_clone_files = 0
+                    updated.lara_clone_entries = 0
+                    updated.lara_asset_bytes = 0
+                    updated.lara_asset_files = 0
+                    updated.lara_asset_entries = 0
+                    updated.container_bytes = 0
+                    updated.container_files = 0
+                    updated.cleaned_bytes = out.cleaned_bytes
+                    updated.cleaned_items = out.cleaned_items
+                    stats = updated
+                } else if rc == 0 {
+                    var updated = stats
+                    updated.container_bytes = 0
+                    updated.container_files = 0
+                    stats = updated
+                }
                 cleaning = false
                 progress.fraction = 1.0
                 if rc != 0 {
@@ -309,7 +327,7 @@ struct ANECacheView: View {
                 } else if out.failed_items > 0 {
                     status = "Clean finished with \(out.failed_items) failed item\(out.failed_items == 1 ? "" : "s") — see log."
                 } else {
-                    status = "Cleaned \(cyFormatBytes(out.cleaned_bytes)) (\(out.cleaned_items) items)."
+                    status = "Cleaned \(cyFormatBytes(out.cleaned_bytes)) (\(out.cleaned_items) items). Press Scan to recount."
                 }
             }
         }
