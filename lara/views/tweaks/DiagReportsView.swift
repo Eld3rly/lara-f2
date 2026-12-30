@@ -60,3 +60,150 @@ struct DiagReportsView: View {
         }
     }
 }
+
+struct ANECacheView: View {
+    @ObservedObject private var mgr = laramgr.shared
+    @State private var stats = ane_cache_stats_t()
+    @State private var scanning = false
+    @State private var cleaning = false
+    @State private var status: String?
+    @State private var showCleanConfirm = false
+
+    private var ready: Bool { mgr.dsready && mgr.sbxready }
+
+    private var cleanableBytes: UInt64 {
+        stats.lara_clone_bytes + stats.container_bytes
+    }
+
+    var body: some View {
+        List {
+            Section("Status") {
+                Text(ready
+                     ? "Ready. Uses kernel R/W + sandbox escape to inspect aned's protected cache."
+                     : "Run the exploit, initialize VFS/System, and finish the sandbox escape first.")
+                    .foregroundColor(.secondary)
+                if let status, !status.isEmpty {
+                    Text(status)
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            }.laraCardRow()
+
+            Section(header: HeaderLabel(text: "Storage", icon: "internaldrive")) {
+                statRow(title: "ANE DataVault total",
+                        value: stats.ane_vfs_available != 0
+                            ? cyFormatBytes(stats.ane_total_bytes)
+                            : "Unavailable",
+                        detail: stats.ane_vfs_available != 0
+                            ? "\(stats.ane_total_files) files\(stats.ane_scan_complete == 0 ? " · scan limited" : "")"
+                            : "Kernel R/W / VFS naming cache unavailable")
+                statRow(title: "Lara ANE clones (cleanable)",
+                        value: cyFormatBytes(stats.lara_clone_bytes),
+                        detail: "\(stats.lara_clone_entries) clone package\(stats.lara_clone_entries == 1 ? "" : "s")")
+                statRow(title: "Other ANE clones (kept)",
+                        value: cyFormatBytes(stats.other_clone_bytes),
+                        detail: "Not touched by cleanup")
+                statRow(title: "App container leftovers",
+                        value: cyFormatBytes(stats.container_bytes),
+                        detail: "\(stats.container_files) file\(stats.container_files == 1 ? "" : "s") in krw_tmp / krw_leak / krw-models")
+            }.laraCardRow()
+
+            Section {
+                Button {
+                    scan()
+                } label: {
+                    HStack {
+                        Label("Scan ANE Cache", systemImage: "magnifyingglass")
+                        Spacer()
+                        if scanning { ProgressView() }
+                    }
+                }
+                .disabled(scanning || cleaning || (!mgr.dsready && !mgr.sbxready))
+
+                Button(role: .destructive) {
+                    showCleanConfirm = true
+                } label: {
+                    HStack {
+                        Label("Clean Lara ANE Cache", systemImage: "trash")
+                        Spacer()
+                        if cleaning { ProgressView() }
+                    }
+                }
+                .disabled(scanning || cleaning || !ready)
+            } header: {
+                HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")
+            } footer: {
+                Text("Cleanup removes only lara-created ANE clone packages (lara-* and legacy NNNN-kr/krb/kw/zero/max/exact/read-UUID .anepackage inside aned's clones folder) plus app-container krw_tmp, krw_leak, debug_leak_* and krw-models leftovers. System/Apple ANE models and other apps' entries are never touched. Existing purgeable cache may also be reclaimed by iOS after the device idles on charger + Wi-Fi + locked screen.")
+            }.laraCardRow()
+        }
+        .navigationTitle("ANE Cache")
+        .task {
+            if mgr.dsready { scan() }
+        }
+        .alert("Clean Lara ANE Cache?", isPresented: $showCleanConfirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Clean", role: .destructive) { clean() }
+        } message: {
+            Text("This deletes only lara-owned ANE clone packages and app-container work files. System ANE models are kept. Continue?")
+        }
+    }
+
+    @ViewBuilder
+    private func statRow(title: String, value: String, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+            Text(value)
+                .font(.system(.body, design: .monospaced))
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private func scan() {
+        guard !scanning, !cleaning else { return }
+        scanning = true
+        status = "Scanning…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            var out = ane_cache_stats_t()
+            _ = ane_cache_scan(&out)
+            DispatchQueue.main.async {
+                stats = out
+                scanning = false
+                if out.ane_vfs_available == 0 {
+                    status = mgr.dsready
+                        ? "Scanned app container only; ANE DataVault requires VFS namecache/kernel R/W."
+                        : "Scanned app container only; run exploit for ANE DataVault."
+                } else {
+                    status = "Scan complete."
+                }
+            }
+        }
+    }
+
+    private func clean() {
+        guard ready, !cleaning else { return }
+        cleaning = true
+        status = "Cleaning lara ANE cache…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            var out = ane_cache_stats_t()
+            let rc = ane_cache_clean(&out)
+            var after = ane_cache_stats_t()
+            _ = ane_cache_scan(&after)
+            DispatchQueue.main.async {
+                stats = after
+                cleaning = false
+                if rc != 0 {
+                    status = "Cleanup failed: kernel R/W or VFS not ready."
+                } else {
+                    let fail = out.failed_items == 0 ? "" : ", failed \(out.failed_items) item\(out.failed_items == 1 ? "" : "s")"
+                    status = "Cleaned \(cyFormatBytes(out.cleaned_bytes)) (\(out.cleaned_items) items\(fail))."
+                }
+            }
+        }
+    }
+}
