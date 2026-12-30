@@ -159,6 +159,7 @@ uint64_t r_dlsym_call(int timeout, const char *fnName,
                       uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7);
 uint64_t r_msg2_main_retained(uint64_t obj, const char *selName);
 void     r_release(uint64_t obj);
+void     ch_r_release_main_async(uint64_t obj);
 int      r_array_items_of_class(uint64_t array, uint64_t cls, uint64_t *out, int cap);
 uint64_t r_invocation_retained(uint64_t sample, const char *selName,
                                const void *arg, size_t argSize);

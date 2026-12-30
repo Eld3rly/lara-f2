@@ -155,7 +155,12 @@ final class JSTweakEngine {
             _ = self.bumpGeneration(shuttingDown: true)
             self.cancelAllTimers()
             let retained = self.withState { self.jinsbRetained }
-            for h in retained where h != 0 { ch_r_release(h) }
+            // Never schedule main-thread releases while lara is backgrounded
+            // or tearing RemoteCall down; leaking a few handles in SpringBoard
+            // is far cheaper than a deadlocked main run loop.
+            if self.activeRemote() != nil {
+                for h in retained where h != 0 { ch_r_release_main_async(h) }
+            }
             self.withState {
                 self.context = nil
                 self.selCache.removeAll()
@@ -253,7 +258,11 @@ final class JSTweakEngine {
 
     private func activeRemote() -> (RemoteCall, UInt64)? {
         let mgr = laramgr.shared
-        guard mgr.dsready, mgr.rcready, let proc = mgr.sbProc else { return nil }
+        guard mgr.dsready, mgr.rcready, let proc = mgr.sbProc,
+              !mgr.appInBackground,
+              !mgr.lifecycleTeardownInFlight,
+              !mgr.backgroundSuspendInFlight,
+              !mgr.sceneTransitioning else { return nil }
         return (proc, 0)
     }
 
@@ -718,6 +727,8 @@ final class JSTweakEngine {
             return JSValue(undefinedIn: ctx)
         }
         guard activeRemote() != nil else { return JSValue(undefinedIn: ctx) }
+        cyRemoteLock.lock()
+        defer { cyRemoteLock.unlock() }
         guard let selName = jinsbResolveSelector(target: target, name: selectorName, argCount: argCount) else {
             return JSValue(undefinedIn: ctx)
         }
@@ -832,7 +843,9 @@ final class JSTweakEngine {
                 result = JSValue(double: Double(raw), in: ctx)
             }
         }
-        for ptr in tempRetained where ptr != 0 { ch_r_release(ptr) }
+        if activeRemote() != nil {
+            for ptr in tempRetained where ptr != 0 { ch_r_release_main_async(ptr) }
+        }
         return result
     }
 
@@ -862,47 +875,29 @@ final class JSTweakEngine {
 
         let viewsBlock: @convention(block) (JSValue) -> JSValue = { [weak self] classNameVal in
             let arr = JSValue(newArrayIn: ctx)!
-            guard let self, self.isActive(gen) else { return arr }
+            guard let self, self.isActive(gen), self.activeRemote() != nil else { return arr }
             let className = classNameVal.toString() ?? ""
-            guard !className.isEmpty, self.activeRemote() != nil else { return arr }
+            guard !className.isEmpty else { return arr }
             let targetCls = className.withCString { ch_r_class($0) }
             guard targetCls != 0 else { return arr }
-            let uiAppCls = "UIApplication".withCString { ch_r_class($0) }
-            guard uiAppCls != 0 else { return arr }
-            let app = self.jinsbCallRaw(uiAppCls, "sharedApplication")
-            guard app != 0 else { return arr }
-            let windows = ch_r_msg2_main_retained(app, "windows")
-            guard windows != 0 else { return arr }
-            let winCount = Int(ch_r_msg2_main(windows, "count", 0, 0, 0, 0) & 0xffffffff)
+            // Reuse the tested main-thread BFS helper (releases temp arrays on
+            // SpringBoard's main thread; walks live UI hierarchy safely).
+            cyRemoteLock.lock()
+            defer { cyRemoteLock.unlock() }
+            guard self.activeRemote() != nil else { return arr }
+            var out = [UInt64](repeating: 0, count: 256)
+            let n = out.withUnsafeMutableBufferPointer { buf -> Int32 in
+                return ch_collect_views_in_windows_main(targetCls, buf.baseAddress, 256)
+            }
+            guard n > 0 else { return arr }
+            guard self.activeRemote() != nil else { return arr }
             var found: [UInt64] = []
-            func subviewsOf(_ view: UInt64) -> UInt64 {
-                return ch_r_msg2_main_retained(view, "subviews")
+            for i in 0..<Int(min(n, 256)) {
+                let view = out[i]
+                guard view != 0 else { continue }
+                let retained = ch_r_msg2_main(view, "retain", 0, 0, 0, 0)
+                found.append(retained != 0 ? retained : view)
             }
-            func walk(_ view: UInt64, _ depth: Int) {
-                guard depth < 12, found.count < 256, view != 0 else { return }
-                let isKind = ch_r_msg2_main(view, "isKindOfClass:", targetCls, 0, 0, 0) & 1
-                if isKind != 0 {
-                    let retained = ch_r_msg2_main(view, "retain", 0, 0, 0, 0)
-                    found.append(retained != 0 ? retained : view)
-                }
-                let subs = subviewsOf(view)
-                guard subs != 0 else { return }
-                let subCount = Int(ch_r_msg2_main(subs, "count", 0, 0, 0, 0) & 0xffffffff)
-                if subCount > 0 && subCount < 512 {
-                    for i in 0..<subCount {
-                        let sub = ch_r_msg2_main(subs, "objectAtIndex:", UInt64(i), 0, 0, 0)
-                        if sub != 0 { walk(sub, depth + 1) }
-                    }
-                }
-                ch_r_release(subs)
-            }
-            if winCount > 0 && winCount < 64 {
-                for i in 0..<winCount {
-                    let win = ch_r_msg2_main(windows, "objectAtIndex:", UInt64(i), 0, 0, 0)
-                    if win != 0 { walk(win, 0) }
-                }
-            }
-            ch_r_release(windows)
             if !found.isEmpty {
                 self.withState { self.jinsbRetained.append(contentsOf: found) }
                 for (idx, ptr) in found.enumerated() {

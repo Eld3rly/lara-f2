@@ -916,9 +916,16 @@ static int gInvKeepNext = 0;
 // and a UIView (or an array of them) must not be deallocated on our worker.
 static void r_release_on_main_async(uint64_t obj)
 {
-    if (!obj) return;
+    if (!r_is_objc_ptr(obj)) return;
+    // waitUntilDone:YES, not NO. A no-wait perform leaves SpringBoard's main
+    // thread inside __NSThreadPerformPerform (holding the CFRunLoop lock);
+    // the next synchronous performSelectorOnMainThread from our synthetic
+    // worker then takes @synchronized(mainThread) in -[NSThread _nq:] and
+    // calls CFRunLoopWakeUp -> classic lock inversion -> SpringBoard watchdog
+    // hang (2026-12-31 03:05/03:07). Finishing the release before returning
+    // keeps at most one main-thread perform queued from lara at any time.
     r_msg(obj, r_sel("performSelectorOnMainThread:withObject:waitUntilDone:"),
-          r_sel("release"), 0, 0, 0);
+          r_sel("release"), 0, 1, 0);
 }
 
 static void r_inv_keep(int pid, uint64_t gen, uint64_t obj)
@@ -1315,20 +1322,15 @@ static bool r_msg2_main_async_args(uint64_t obj, const char *selName,
         return false;
     }
 
-    r_msg(inv, performSel, invokeSel, 0, 0, 0);
+    // Synchronous waitUntilDone:YES: no-wait performs deadlock against the
+    // next main-thread dispatch (Foundation NSThread perform queue lock vs
+    // CFRunLoop lock). Callers do not rely on the call still running later.
+    r_msg(inv, performSel, invokeSel, 0, 1, 0);
     bool ok = t_r_last_ok;
     t_r_async_maybe_ran = !ok;
     if (!ok) ch_logf("[R_OBJC] async main-thread dispatch failed (completion unknown)\n");
-    // performSelectorOnMainThread: retains the receiver until it has run.
-    r_msg2(inv, "release", 0, 0, 0, 0);
-
-    // Fire-and-forget: the main thread may still be running this when we
-    // return, so the next remote interaction owes a settle. Record the debt
-    // for an UNKNOWN outcome too: a lost reply can mean the invocation is
-    // still queued on the main thread, and an unsettled dependent read or
-    // mutation would race it. A debt for a call that truly never ran only
-    // costs one settle delay — the safe side.
-    r_settle_owe();
+    // Main is done with the invocation; release it on the main thread.
+    r_release_on_main_async(inv);
     return ok;
 }
 
@@ -1524,14 +1526,11 @@ uint64_t r_perform_main(uint64_t obj, uint64_t sel, uint64_t object, bool wait)
 
     uint64_t performSel = r_sel("performSelectorOnMainThread:withObject:waitUntilDone:");
     if (!performSel) return 0;
-    uint64_t ret = r_msg(obj, performSel, sel, object, wait ? 1 : 0, 0);
-    if (!wait) {
-        // No-wait is fire-and-forget (r_msg2_main_async without the
-        // invocation): the selector may run after we return — even when the
-        // reply was lost — so the next remote interaction owes a settle.
-        r_settle_owe();
-    }
-    return ret;
+    // Always synchronize: a no-wait perform can collide with the next main
+    // threaded dispatch in Foundation's NSThread perform queue and deadlock
+    // SpringBoard's main run loop (see r_release_on_main_async).
+    (void)wait;
+    return r_msg(obj, performSel, sel, object, 1, 0);
 }
 
 uint64_t r_cfstr(const char *s)
@@ -1621,6 +1620,12 @@ void r_release(uint64_t obj)
 {
     if (!r_is_objc_ptr(obj)) return;
     r_msg(obj, r_sel("release"), 0, 0, 0, 0);
+}
+
+void ch_r_release_main_async(uint64_t obj)
+{
+    if (!r_is_objc_ptr(obj)) return;
+    r_release_on_main_async(obj);
 }
 
 int r_array_items_of_class(uint64_t array, uint64_t cls, uint64_t *out, int cap)
@@ -1714,22 +1719,22 @@ bool ch_r_read_cstring(uint64_t addr, char *out, size_t outLen)
 {
     if (!addr || !out || outLen < 2) return false;
     out[0] = '\0';
-    size_t off = 0;
-    while (off + 1 < outLen) {
-        size_t chunk = outLen - 1 - off;
-        if (chunk > 64) chunk = 64;
-        // Never read across a page boundary in one remote read.
-        size_t pageLeft = 0x1000 - ((addr + off) & 0xfff);
-        if (chunk > pageLeft) chunk = pageLeft;
-        if (!ch_remote_read(addr + off, out + off, chunk)) {
-            out[off] = '\0';
-            return off > 0;
-        }
-        if (memchr(out + off, 0, chunk)) return true;
-        off += chunk;
+    // class names / method type encodings live in the dyld shared cache, which
+    // ch_remote_read() cannot map with the shmem page helper. Copy the string
+    // into a target heap buffer first, then read that writable page.
+    uint64_t len = r_dlsym_call(R_TIMEOUT, "strlen", addr, 0, 0, 0, 0, 0, 0, 0);
+    if (!r_last_call_ok() || len == 0 || len >= outLen) return false;
+    uint64_t buf = r_dlsym_call(R_TIMEOUT, "malloc", len + 1, 0, 0, 0, 0, 0, 0, 0);
+    if (!buf || !r_last_call_ok()) return false;
+    uint64_t copied = r_dlsym_call(R_TIMEOUT, "memcpy", buf, addr, len + 1, 0, 0, 0, 0, 0);
+    if (!r_last_call_ok() || copied != buf || !ch_remote_read(buf, out, len + 1)) {
+        r_free(buf);
+        out[0] = '\0';
+        return false;
     }
-    out[outLen - 1] = '\0';
-    return false;
+    out[len] = '\0';
+    r_free(buf);
+    return true;
 }
 
 bool ch_r_object_class_name(uint64_t obj, char *out, size_t outLen)
