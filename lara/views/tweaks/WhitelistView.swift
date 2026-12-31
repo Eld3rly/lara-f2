@@ -476,6 +476,19 @@ struct WhitelistView: View {
         return (db, nil)
     }
 
+    private func openMISDBReadOnly(_ path: String, _ api: SQLiteAPI) -> (OpaquePointer?, String?) {
+        var db: OpaquePointer?
+        let flags: Int32 = 0x00000001 | 0x00010000 // READONLY | FULLMUTEX
+        let rc = path.withCString { api.openV2($0, &db, flags, nil) }
+        if rc != 0 {
+            let msg = db.flatMap { api.errmsg($0) }.map { String(cString: $0) } ?? "rc=\(rc)"
+            if let d = db { _ = api.close(d) }
+            return (nil, "open readonly rc=\(rc) \(msg)")
+        }
+        _ = api.busyTimeout(db, 2000)
+        return (db, nil)
+    }
+
     private func misDBSummary(_ db: OpaquePointer, _ api: SQLiteAPI) -> String {
         let prof = sqlScalar(db, api, "SELECT COUNT(*) FROM banned_profile_uuids")
         let cdh = sqlScalar(db, api, "SELECT COUNT(*) FROM banned_cdhashes")
@@ -499,18 +512,139 @@ struct WhitelistView: View {
         defer { dlclose(api.handle) }
         let accessResult = withMISDBAccess(path) { () -> String in
             let opened = openMISDB(path, api)
-            guard let db = opened.0 else {
-                return "mis.db open failed: \(opened.1 ?? "unknown")"
+            if let db = opened.0 {
+                defer { _ = api.close(db) }
+                let summary = misDBSummary(db, api)
+                log("mis.db status: \(summary)")
+                return "\(path)\n\(summary)"
+            }
+            // Sandbox may block POSIX writes even after elevation (iOS 27).
+            // Reading through a READONLY handle still gives a useful status.
+            let ro = openMISDBReadOnly(path, api)
+            guard let db = ro.0 else {
+                return "mis.db open failed: \(opened.1 ?? "unknown"); readonly: \(ro.1 ?? "unknown")"
             }
             defer { _ = api.close(db) }
             let summary = misDBSummary(db, api)
-            log("mis.db status: \(summary)")
-            return "\(path)\n\(summary)"
+            log("mis.db status (read-only): \(summary)")
+            return "\(path)\n\(summary)\n(direct write blocked; Patch will use VFS copy-back)"
         }
         if let err = accessResult.error {
             return "mis.db access failed: \(err)"
         }
         return accessResult.value ?? "mis.db access failed (could not elevate \(path))"
+    }
+
+    private func runMISDBClear(_ db: OpaquePointer, _ api: SQLiteAPI, path: String) -> String {
+        let before = misDBSummary(db, api)
+        log("mis.db before: \(before)")
+
+        var errors: [String] = []
+        if path.hasPrefix(NSTemporaryDirectory()) {
+            // The temp copy owns the WAL files: fold WAL into the main DB and
+            // switch to rollback journal so the final main copy has no WAL.
+            _ = sqlRun(db, api, "PRAGMA journal_mode=DELETE;")
+        }
+        let statements = [
+            "DELETE FROM banned_profile_uuids;",
+            "DELETE FROM banned_cdhashes;",
+            "UPDATE online_auth SET is_rejected=0, is_rejected_by_whole_profile=0 WHERE is_rejected != 0 OR is_rejected_by_whole_profile != 0;",
+            "PRAGMA wal_checkpoint(TRUNCATE);",
+        ]
+        for sql in statements {
+            if let err = sqlRun(db, api, sql) {
+                // Older schemas may not have all tables; keep going.
+                log("mis.db statement failed: \(sql) -> \(err)")
+                if !err.contains("no such table") && !sql.hasPrefix("PRAGMA") {
+                    errors.append(err)
+                }
+            }
+        }
+        let after = misDBSummary(db, api)
+        log("mis.db after: \(after)")
+        if !errors.isEmpty {
+            return "mis.db clear had errors: \(errors.joined(separator: "; ")); before: \(before); after: \(after)"
+        }
+        return "mis.db cleared (\(before) -> \(after))"
+    }
+
+    /// Sandbox blocks POSIX writes to /private/var/MobileDevice on some iOS 27
+    /// devices (EPERM even after apfs_own/apfs_mod, st_flags=0). SQLite can
+    /// still READ the DB, so copy main+wal into our tmp dir, apply the cleanup
+    /// there, then write the merged main DB back through the VFS page-cache
+    /// overwrite. Finally drop the original -wal and reset -shm so stale frames
+    /// cannot replay the bans over the patched DB.
+    private func clearMISDBViaVFS(path: String, api: SQLiteAPI) -> String {
+        guard mgr.vfsready else {
+            return "mis.db direct write blocked and VFS not ready"
+        }
+        let fm = FileManager.default
+        let workDir = NSTemporaryDirectory() + "misdb_work_\(arc4random()).tmp"
+        do {
+            try fm.createDirectory(atPath: workDir, withIntermediateDirectories: true)
+        } catch {
+            return "mis.db temp dir failed: \(error.localizedDescription)"
+        }
+        defer { try? fm.removeItem(atPath: workDir) }
+
+        let workPath = workDir + "/mis.db"
+        do {
+            try fm.copyItem(atPath: path, toPath: workPath)
+        } catch {
+            return "mis.db copy failed: \(error.localizedDescription)"
+        }
+        let srcWAL = path + "-wal"
+        if fm.fileExists(atPath: srcWAL) {
+            do {
+                try fm.copyItem(atPath: srcWAL, toPath: workPath + "-wal")
+            } catch {
+                return "mis.db WAL copy failed: \(error.localizedDescription)"
+            }
+        }
+        // Do not copy -shm: SQLite rebuilds the wal-index for the temp copy.
+
+        let opened = openMISDB(workPath, api)
+        guard let db = opened.0 else {
+            return "mis.db copy open failed: \(opened.1 ?? "unknown")"
+        }
+        let before = misDBSummary(db, api)
+        let result = runMISDBClear(db, api, path: workPath)
+        let after = misDBSummary(db, api)
+        _ = api.close(db)
+        log("mis.db vfs copy result: \(result); before: \(before); after: \(after)")
+        if result.contains("had errors") || result.contains("open failed") {
+            return result + " (temp copy)"
+        }
+
+        guard let finalData = try? Data(contentsOf: URL(fileURLWithPath: workPath)), !finalData.isEmpty else {
+            return "mis.db temp copy unreadable"
+        }
+        log("mis.db vfs writing \(finalData.count) bytes back to \(path)")
+        guard mgr.vfsoverwritefromlocalpath(target: path, source: workPath) else {
+            return "mis.db clear failed: VFS overwrite failed (before: \(before); copy after: \(after))"
+        }
+
+        let wal = path + "-wal"
+        if fm.fileExists(atPath: wal) {
+            let rc = wal.withCString { vfs_resizefile($0, 0) }
+            log("mis.db vfs -wal reset rc=\(rc)")
+        }
+        let shm = path + "-shm"
+        if fm.fileExists(atPath: shm) {
+            let rc = shm.withCString { vfs_zerofile($0) }
+            log("mis.db vfs -shm zero rc=\(rc)")
+        }
+
+        var verify = "verify unavailable"
+        let ro = openMISDBReadOnly(path, api)
+        if let vdb = ro.0 {
+            verify = misDBSummary(vdb, api)
+            _ = api.close(vdb)
+        } else {
+            verify = "verify open failed: \(ro.1 ?? "unknown")"
+        }
+        log("mis.db vfs verify: \(verify)")
+        return "mis.db cleared via VFS (\(before) -> \(verify))"
     }
 
     private func clearMISDB() -> String {
@@ -523,44 +657,26 @@ struct WhitelistView: View {
             return "libsqlite3.dylib unavailable"
         }
         defer { dlclose(api.handle) }
-        let accessResult = withMISDBAccess(path) { () -> String in
+
+        // Try direct SQLite first (works when APFS ownership alone was the blocker).
+        let direct = withMISDBAccess(path) { () -> String in
             let opened = openMISDB(path, api)
             guard let db = opened.0 else {
-                return "mis.db open failed: \(opened.1 ?? "unknown")"
+                log("mis.db direct open unavailable: \(opened.1 ?? "unknown")")
+                return ""
             }
             defer { _ = api.close(db) }
-            let before = misDBSummary(db, api)
-            log("mis.db before: \(before)")
-
-            var errors: [String] = []
-            let statements = [
-                "DELETE FROM banned_profile_uuids;",
-                "DELETE FROM banned_cdhashes;",
-                "UPDATE online_auth SET is_rejected=0, is_rejected_by_whole_profile=0 WHERE is_rejected != 0 OR is_rejected_by_whole_profile != 0;",
-                "PRAGMA wal_checkpoint(TRUNCATE);",
-            ]
-            for sql in statements {
-                if let err = sqlRun(db, api, sql) {
-                    // Older schemas may not have all tables; keep going.
-                    log("mis.db statement failed: \(sql) -> \(err)")
-                    if !err.contains("no such table") && !sql.hasPrefix("PRAGMA") {
-                        errors.append(err)
-                    }
-                }
-            }
-            let after = misDBSummary(db, api)
-            log("mis.db after: \(after)")
-            if !errors.isEmpty {
-                return "mis.db clear had errors: \(errors.joined(separator: "; ")); before: \(before); after: \(after)"
-            }
-            return "mis.db cleared (\(before) -> \(after))"
+            return runMISDBClear(db, api, path: path)
         }
-        if let err = accessResult.error {
-            let msg = "mis.db access failed: \(err)"
-            log("mis.db clear result: \(msg)")
+        if let err = direct.error {
+            log("mis.db elevation failed: \(err)")
+        }
+        if let msg = direct.value, !msg.isEmpty {
+            log("mis.db clear result (direct): \(msg)")
             return msg
         }
-        let msg = accessResult.value ?? "mis.db access failed (could not elevate \(path))"
+
+        let msg = clearMISDBViaVFS(path: path, api: api)
         log("mis.db clear result: \(msg)")
         return msg
     }
