@@ -112,7 +112,7 @@ the bridge exposes a jinsb-compatible API where the underlying primitive exists:
 | `cls("Name")` | remote class lookup + proxy wrapper | Works |
 | `obj.method_(args)` / `obj.call("sel:", args)` | dynamic proxy dispatch using method type encodings and NSInvocation-backed main-thread calls | Works for object/int/BOOL/float/double/struct args & returns |
 | `views("Name")` | walks SpringBoard window tree and returns proxies | Works |
-| `hook("Class", "sel:", fn)` | requires in-process method swizzling/pump (approach D) | **Unsupported — throws a JS Error** (never pretends to hook) |
+| `hook("Class", "sel:", fn)` | JS-originated calls intercepted via proxy (`fn(self, orig, args...)`); matching views refreshed every 1s so native SpringBoard callers do not immediately undo it | Emulated (not a true native method swizzle) |
 | `after(s, fn)` / `every(s, fn)` | GCD timers; `every` returns a real stop function | Works |
 | `pref("key")`, `onPrefs(fn)` | package.json `prefs` schema; live updates call handlers | Works |
 | `onSwitch(fn)` | invoked on stop/uninstall with `false` (and `setTweakActive`) | Works |
@@ -122,10 +122,16 @@ the bridge exposes a jinsb-compatible API where the underlying primitive exists:
 
 The `JSTweakEngine` bridge installs a JS `Proxy` wrapper for remote objects and
 supports jinsb's underscore-to-colon selector syntax, proxy arrays/dictionaries,
-and `String(proxy)`/`description` conversion. `hook()` explicitly throws an
-error because correct method interception needs an in-process hook engine and
-cannot be emulated safely through RemoteCall alone; scripts relying on `hook()`
-will fail visibly instead of silently doing nothing.
+and `String(proxy)`/`description` conversion. `hook()` is emulated for calls
+made through the JS bridge (`fn(self, orig, args...)`, where `orig` invokes the
+real selector) and matching views are refreshed every second; native SpringBoard
+callers outside the JS bridge are not swizzled (true in-process hooking remains
+approach D).
+
+Initial jinsb compatibility shim and cross-app tweak RFC were contributed by
+[@lxreeeeeeeeenz](https://github.com/lxreeeeeeeeenz) in PR #10; the bridge was
+reworked on `dev` into lara's heap-safe cstring reads, `dispatch_sync_f`
+main-queue dispatch, Saved Tweaks integration and lifecycle drain guards.
 
 ### jinsb source format
 
