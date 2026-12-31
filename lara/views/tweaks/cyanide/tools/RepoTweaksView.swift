@@ -262,9 +262,39 @@ struct RepoTweakDetailView: View {
                         }
                     }
                     if installed && update {
-                        Text("Update available — turn the switch off and on to apply.")
+                        Text("Update available — restart or toggle off/on to apply.")
                             .font(.caption)
                             .foregroundColor(.orange)
+                    }
+                    if installed {
+                        Button {
+                            guard !working else { return }
+                            guard mgr.dsready, mgr.rcready, !mgr.appInBackground else {
+                                status = "RemoteCall is not ready. Initialize it first."
+                                return
+                            }
+                            working = true
+                            store.setValues(values, url: url, tweakID: tweakID)
+                            store.installTweak(url: url, tweak: tweak) { ok in
+                                working = false
+                                status = ok ? (update ? "Updated and restarted." : "Restarted.") : "Failed to restart. Check the log."
+                            }
+                        } label: {
+                            Label(update ? "Update & Restart" : "Restart", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(working || !mgr.rcready || !store.sourcesEnabled || tweak.unsupportedMessage != nil)
+
+                        Button(role: .destructive) {
+                            guard !working else { return }
+                            working = true
+                            store.uninstallTweak(url: url, tweakID: tweakID) {
+                                working = false
+                                status = "Uninstalled and disabled."
+                            }
+                        } label: {
+                            Label("Uninstall", systemImage: "trash")
+                        }
+                        .disabled(working)
                     }
                 } header: {
                     HeaderLabel(text: "Tweak", icon: "switch.2")
