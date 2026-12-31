@@ -647,6 +647,62 @@ struct WhitelistView: View {
         return "mis.db cleared via VFS (\(before) -> \(verify))"
     }
 
+    /// Run the SQLite cleanup directly on the live mis.db inside the Vesper-style
+    /// directory-vnode path window when the sandbox denies writes to
+    /// /private/var/MobileDevice/ProvisioningProfiles (EPERM, not DAC).
+    private func clearMISDBWithPathWindow(path: String, api: SQLiteAPI) -> String {
+        let elev = elevateMISDB(path)
+        if let err = elev.error {
+            log("mis.db elevation failed: \(err)")
+            return "mis.db access failed: \(err)"
+        }
+        defer { restoreElevated(elev.saved) }
+        logMISDBWritableState(path)
+
+        let dir = (path as NSString).deletingLastPathComponent
+        let parent = (dir as NSString).deletingLastPathComponent
+        let candidates: [(String, String)] = [
+            (parent, "/private/var/mobile"),
+            (dir, "/private/var/tmp"),
+            (parent, "/private/var/tmp"),
+        ]
+        var lastError = "direct write blocked"
+        for (windowDir, standIn) in candidates {
+            let openRC = windowDir.withCString { d in
+                standIn.withCString { s in vfs_path_window_open(d, s) }
+            }
+            log("mis.db window \(windowDir) -> \(standIn) open rc=\(openRC)")
+            if openRC != 0 {
+                lastError = "window open failed \(windowDir)->\(standIn) rc=\(openRC)"
+                continue
+            }
+            errno = 0
+            let probe = open(path, O_RDWR)
+            if probe < 0 {
+                let e = errno
+                lastError = "window probe O_RDWR errno=\(e) \(String(cString: strerror(e)))"
+                log("mis.db window probe failed: \(lastError)")
+                _ = vfs_path_window_close()
+                continue
+            }
+            close(probe)
+            let opened = openMISDB(path, api)
+            guard let db = opened.0 else {
+                lastError = opened.1 ?? "unknown"
+                log("mis.db window sqlite open failed: \(lastError)")
+                _ = vfs_path_window_close()
+                continue
+            }
+            let msg = runMISDBClear(db, api, path: path)
+            _ = api.close(db)
+            let closeRC = vfs_path_window_close()
+            log("mis.db window closed rc=\(closeRC)")
+            log("mis.db clear result: \(msg)")
+            return msg
+        }
+        return "mis.db access failed: direct write blocked; path window failed (\(lastError))"
+    }
+
     private func clearMISDB() -> String {
         guard let path = existingMISDBPath() else {
             log("mis.db clear: not found")
@@ -676,7 +732,7 @@ struct WhitelistView: View {
             return msg
         }
 
-        let msg = clearMISDBViaVFS(path: path, api: api)
+        let msg = clearMISDBWithPathWindow(path: path, api: api)
         log("mis.db clear result: \(msg)")
         return msg
     }

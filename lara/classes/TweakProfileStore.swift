@@ -2302,7 +2302,7 @@ final class TweakProfileStore: ObservableObject {
             do {
                 let dict = try loadMutablePlistDictionary(from: source)
                 let data = try verifyPlist(dict, targetPath: mgCurrentPath)
-                let res = mgr.lara_overwritefile(target: mgCurrentPath, data: data, fallback_vfs: true)
+                let res = mgr.lara_overwritefile(target: mgCurrentPath, data: data, fallback_vfs: false)
                 return (res.ok, res.ok ? "MobileGestalt restored" : res.message, false, false)
             } catch {
                 return (false, error.localizedDescription, false, false)
