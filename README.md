@@ -10,10 +10,10 @@
     <a href="https://github.com/Eld3rly/lara-f2/issues">Issues</a>
   </p>
   <p>
-    <a href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json">
+    <a href="#sidestore--altstore-source">
       <img src="https://img.shields.io/badge/Add%20to-SideStore-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Add to SideStore">
     </a>
-    <a href="altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json">
+    <a href="#sidestore--altstore-source">
       <img src="https://img.shields.io/badge/Add%20to-AltStore-30D158?style=for-the-badge&logo=apple&logoColor=white" alt="Add to AltStore">
     </a>
   </p>
@@ -152,7 +152,7 @@ https://raw.githubusercontent.com/Eld3rly/lara-f2/main/source.json
 - **SideStore:** Sources → `+` → paste the URL, or open `sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json`
 - **AltStore Classic:** Browse → Sources → `+` → paste the URL, or open `altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json`
 
-> Custom `sidestore://` / `altstore://` links only work on a device with the matching store installed; if the badges don't open anything from the GitHub app, copy the source URL manually.
+> GitHub strips custom URL schemes from README links, so the badges above jump to this section — copy the source URL into SideStore/AltStore manually, or use the `sidestore://` / `altstore://` links below on your iPhone/iPad (they only work when the matching store is already installed).
 
 1. Download the latest `lara-f2.ipa` (and `lara-f2.ipa.sha256`) from the links above.
 2. Verify the checksum.
