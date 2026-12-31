@@ -193,11 +193,22 @@ static uint64_t gRoundTripCount = 0;
 static uint64_t gMainCallCount = 0;
 static uint64_t gMainWaitUS = 0;
 
+// Execute an NSInvocation -invoke on SpringBoard's main queue via
+// dispatch_sync_f(dispatch_get_main_queue(), inv, (dispatch_function_t)invoke_IMP).
+// We deliberately do NOT use -[NSObject performSelectorOnMainThread:...] on
+// iOS 27: Foundation's -[NSThread _nq:] holds the main NSThread @synchronized
+// lock across CFRunLoopWakeUp, which lock-inverts against the main thread's
+// CFRunLoop lock inside __NSThreadPerformPerform and watchdog-kills SpringBoard
+// (stackshots 2026-12-31 03:05 / 03:40 / 03:54).
+static bool r_invoke_invocation_on_main_sync(uint64_t inv);
+
 // Sends a prepared invocation to SpringBoard's main thread and waits.
 static void r_invoke_on_main_wait(uint64_t inv, uint64_t performSel, uint64_t invokeSel)
 {
+    (void)performSel;
+    (void)invokeSel;
     uint64_t t0 = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
-    r_msg(inv, performSel, invokeSel, 0, 1, 0);
+    r_invoke_invocation_on_main_sync(inv);
     uint64_t t1 = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
     __atomic_fetch_add(&gMainCallCount, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&gMainWaitUS, (t1 - t0) / 1000, __ATOMIC_RELAXED);
@@ -912,20 +923,76 @@ static uint64_t gInvKeepGen = 0;
 static uint64_t gInvKeep[R_INV_KEEP_CAP];
 static int gInvKeepNext = 0;
 
-// Release on SpringBoard's main thread, async: a release can be the last one,
-// and a UIView (or an array of them) must not be deallocated on our worker.
+#define R_IMP_CACHE_CAP 64
+static uint64_t gImpCacheCls[R_IMP_CACHE_CAP];
+static uint64_t gImpCacheSel[R_IMP_CACHE_CAP];
+static uint64_t gImpCacheImp[R_IMP_CACHE_CAP];
+static int gImpCacheNext = 0;
+static pthread_mutex_t gImpCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint64_t r_imp_for_class_sel(uint64_t cls, uint64_t sel)
+{
+    if (!cls || !sel) return 0;
+    pthread_mutex_lock(&gImpCacheLock);
+    for (int i = 0; i < R_IMP_CACHE_CAP; i++) {
+        if (gImpCacheCls[i] == cls && gImpCacheSel[i] == sel) {
+            uint64_t hit = gImpCacheImp[i];
+            pthread_mutex_unlock(&gImpCacheLock);
+            return hit;
+        }
+    }
+    pthread_mutex_unlock(&gImpCacheLock);
+    uint64_t method = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod",
+                                   cls, sel, 0, 0, 0, 0, 0, 0);
+    if (!method) return 0;
+    uint64_t imp = r_dlsym_call(R_TIMEOUT, "method_getImplementation",
+                                method, 0, 0, 0, 0, 0, 0, 0);
+    if (!imp) return 0;
+    pthread_mutex_lock(&gImpCacheLock);
+    int slot = gImpCacheNext;
+    gImpCacheNext = (gImpCacheNext + 1) % R_IMP_CACHE_CAP;
+    gImpCacheCls[slot] = cls;
+    gImpCacheSel[slot] = sel;
+    gImpCacheImp[slot] = imp;
+    pthread_mutex_unlock(&gImpCacheLock);
+    return imp;
+}
+
+static bool r_invoke_invocation_on_main_sync(uint64_t inv)
+{
+    if (!r_is_objc_ptr(inv)) { t_r_last_ok = false; return false; }
+    uint64_t mainQ = r_dlsym_call(R_TIMEOUT, "dispatch_get_main_queue",
+                                  0, 0, 0, 0, 0, 0, 0, 0);
+    if (!mainQ || !r_last_call_ok()) { t_r_last_ok = false; return false; }
+    uint64_t invCls = r_class("NSInvocation");
+    uint64_t invokeSel = r_sel("invoke");
+    uint64_t imp = r_imp_for_class_sel(invCls, invokeSel);
+    if (!imp) { t_r_last_ok = false; return false; }
+    r_dlsym_call(R_TIMEOUT, "dispatch_sync_f",
+                 mainQ, inv, imp, 0, 0, 0, 0, 0);
+    bool ok = r_last_call_ok();
+    t_r_last_ok = ok;
+    return ok;
+}
+
+// Release on SpringBoard's main thread synchronously: a release can be the
+// last one, and a UIView (or an array of them) must not be deallocated on our
+// worker. Uses dispatch_sync_f with the class's -release IMP instead of
+// performSelectorOnMainThread (see the deadlock note above).
 static void r_release_on_main_async(uint64_t obj)
 {
     if (!r_is_objc_ptr(obj)) return;
-    // waitUntilDone:YES, not NO. A no-wait perform leaves SpringBoard's main
-    // thread inside __NSThreadPerformPerform (holding the CFRunLoop lock);
-    // the next synchronous performSelectorOnMainThread from our synthetic
-    // worker then takes @synchronized(mainThread) in -[NSThread _nq:] and
-    // calls CFRunLoopWakeUp -> classic lock inversion -> SpringBoard watchdog
-    // hang (2026-12-31 03:05/03:07). Finishing the release before returning
-    // keeps at most one main-thread perform queued from lara at any time.
-    r_msg(obj, r_sel("performSelectorOnMainThread:withObject:waitUntilDone:"),
-          r_sel("release"), 0, 1, 0);
+    uint64_t cls = r_dlsym_call(R_TIMEOUT, "object_getClass",
+                                obj, 0, 0, 0, 0, 0, 0, 0);
+    if (!cls) return;
+    uint64_t relSel = r_sel("release");
+    uint64_t relImp = r_imp_for_class_sel(cls, relSel);
+    if (!relImp) return;
+    uint64_t mainQ = r_dlsym_call(R_TIMEOUT, "dispatch_get_main_queue",
+                                  0, 0, 0, 0, 0, 0, 0, 0);
+    if (!mainQ) return;
+    r_dlsym_call(R_TIMEOUT, "dispatch_sync_f",
+                 mainQ, obj, relImp, 0, 0, 0, 0, 0);
 }
 
 static void r_inv_keep(int pid, uint64_t gen, uint64_t obj)
@@ -1322,11 +1389,11 @@ static bool r_msg2_main_async_args(uint64_t obj, const char *selName,
         return false;
     }
 
-    // Synchronous waitUntilDone:YES: no-wait performs deadlock against the
-    // next main-thread dispatch (Foundation NSThread perform queue lock vs
-    // CFRunLoop lock). Callers do not rely on the call still running later.
-    r_msg(inv, performSel, invokeSel, 0, 1, 0);
-    bool ok = t_r_last_ok;
+    // Run -invoke on the main queue synchronously via dispatch_sync_f (never
+    // via performSelectorOnMainThread; see the deadlock note above).
+    (void)performSel;
+    (void)invokeSel;
+    bool ok = r_invoke_invocation_on_main_sync(inv);
     t_r_async_maybe_ran = !ok;
     if (!ok) ch_logf("[R_OBJC] async main-thread dispatch failed (completion unknown)\n");
     // Main is done with the invocation; release it on the main thread.
@@ -1524,13 +1591,10 @@ uint64_t r_perform_main(uint64_t obj, uint64_t sel, uint64_t object, bool wait)
         return r_msg_main(obj, sel, object, 0, 0, 0);
     }
 
-    uint64_t performSel = r_sel("performSelectorOnMainThread:withObject:waitUntilDone:");
-    if (!performSel) return 0;
-    // Always synchronize: a no-wait perform can collide with the next main
-    // threaded dispatch in Foundation's NSThread perform queue and deadlock
-    // SpringBoard's main run loop (see r_release_on_main_async).
+    // Run the selector on the main thread through our NSInvocation +
+    // dispatch_sync_f path; never performSelectorOnMainThread (deadlock).
     (void)wait;
-    return r_msg(obj, performSel, sel, object, 1, 0);
+    return r_msg_main(obj, sel, object, 0, 0, 0);
 }
 
 uint64_t r_cfstr(const char *s)
