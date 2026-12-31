@@ -37,10 +37,14 @@ private func clearImmutableForOverwriteIfNeeded(path: String) -> String? {
         // Check st_flags as well as isWritableFile and clear immutable flags
         // before giving up on elevation.
         var st = stat()
-        let hasFlags = stat(path, &st) == 0 &&
-            (st.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND)) != 0
+        let flagMask = UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND | UF_DATAVAULT)
+        let hasFlags = stat(path, &st) == 0 && (st.st_flags & flagMask) != 0
+        print("(sbxwrite) precheck \(path) stat=\(stat(path, &st)) uid=\(st.st_uid) gid=\(st.st_gid) mode=0\(String(st.st_mode, radix: 8)) flags=0x\(String(st.st_flags, radix: 16)) hasFlags=\(hasFlags) isWritable=\(fm.isWritableFile(atPath: path))")
+        fflush(stdout)
         if fm.isWritableFile(atPath: path) && !hasFlags { return nil }
         let clearRC = hasFlags ? path.withCString { apfs_clear_immutable($0) } : 0
+        print("(sbxwrite) clearImmutable rc=\(clearRC) after flags=0x\(String((stat(path, &st) == 0 ? st.st_flags : 0), radix: 16))")
+        fflush(stdout)
         if fm.isWritableFile(atPath: path) && clearRC == 0 { return nil }
         let r1 = path.withCString { apfs_own($0, 501, 501) }
         let r2 = path.withCString { apfs_mod($0, UInt16(S_IFREG | 0o644)) }
@@ -1083,6 +1087,8 @@ final class laramgr: ObservableObject {
         var fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
         if fd == -1 {
             let firstErr = errno
+            print("(sbxwrite) open1 failed \(path) errno=\(firstErr) \(String(cString: strerror(firstErr))) data=\(data.count) immutable=\(immutableMessage ?? "nil")")
+            fflush(stdout)
             // Retry once with a forced kernel-side elevation + immutable flag
             // clear. On iOS 17+ MobileGestalt can report writable via access()
             // but open() returns EPERM until APFS flags/ownership are cleared.
@@ -1093,10 +1099,28 @@ final class laramgr: ObservableObject {
                 fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
             }
             if fd == -1 {
+                let secondErr = errno
+                // Last resort for storage-class protected SystemGroup files
+                // (MobileGestaltCache etc): temporarily install our spare
+                // extension in the target's storage-class bucket and retry.
+                let guardRC = path.withCString { lara_storage_guard_begin($0) }
+                print("(sbxwrite) open2 failed errno=\(secondErr) \(String(cString: strerror(secondErr))) guard=\(guardRC) clear=\(clearRC) own=\(r1) mod=\(r2)")
+                fflush(stdout)
+                if guardRC == 0 {
+                    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+                    let guardedErr = errno
+                    lara_storage_guard_end()
+                    print("(sbxwrite) guarded open fd=\(fd) errno=\(guardedErr) \(String(cString: strerror(guardedErr)))")
+                    fflush(stdout)
+                }
+            }
+            if fd == -1 {
                 let prefix = immutableMessage.map { "\($0), " } ?? ""
                 return (false, "\(prefix)sbx open failed: errno=\(firstErr) \(String(cString: strerror(firstErr))) (retry clear=\(clearRC) own=\(r1) mod=\(r2))")
             }
         }
+        print("(sbxwrite) opened \(path) bytes=\(data.count)")
+        fflush(stdout)
         defer { close(fd) }
         
         var total = 0
