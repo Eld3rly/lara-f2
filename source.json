@@ -15,16 +15,16 @@
       "bundleIdentifier": "com.roooot.lara",
       "developerName": "Eld3rly",
       "subtitle": "Profile-driven ANE F2 kernel R/W toolbox for iOS 27",
-      "localizedDescription": "Better lara-f2 is a community-maintained fork of lara-f2 for iOS 27.0–27.2.1: Terminus Beta-5 runtime, MTE/wide-VA and RemoteCall hardening (dispatch_sync_f main queue), ANE cache garbage cleanup, 3 App Bypass, Cyanide/Larp customization tweaks, Saved Tweaks and jinsb-compatible JavaScript tweaks (RepoTweaks / QuickLoader).\n\nStable release 2.2.2 (build 175). Use only on hardware you own or are authorized to test.\n\nSource, README and verified devices: https://github.com/Eld3rly/lara-f2",
+      "localizedDescription": "Better lara-f2 is a community-maintained fork of lara-f2 for iOS 27.0–27.2.1: Terminus Beta-5 runtime, MTE/wide-VA and RemoteCall hardening (dispatch_sync_f main queue), direct iOS 27 sandbox token/path-window support for Unblacklist mis.db and MobileGestalt overwrite, ANE cache garbage cleanup, 3 App Bypass, Cyanide/Larp customization tweaks, Saved Tweaks and jinsb-compatible JavaScript tweaks (RepoTweaks / QuickLoader).\n\nStable release 2.2.3 (build 180). Use only on hardware you own or are authorized to test.\n\nSource, README and verified devices: https://github.com/Eld3rly/lara-f2",
       "iconURL": "https://raw.githubusercontent.com/Eld3rly/lara-f2/main/lara.png",
       "tintColor": "#AF52DE",
       "versions": [
         {
-          "version": "2.2.2",
+          "version": "2.2.3",
           "date": "2026-12-31",
-          "size": 15177672,
+          "size": 15188645,
           "downloadURL": "https://github.com/Eld3rly/lara-f2/releases/latest/download/lara-f2.ipa",
-          "localizedDescription": "2.2.2 (build 175): JavaScript tweaks / jinsb bridge in Saved Tweaks, dispatch_sync_f main-queue fix for SpringBoard watchdog deadlocks, Cylinder Live and LabelFade fixes, MTE/wide-VA/RemoteCall hardening, ANE cache cleanup and 3 App Bypass rework.",
+          "localizedDescription": "2.2.3 (build 180): iOS 27 sandbox token widening + mis.db directory-vnode path window for Unblacklist (direct SQLite writes), MobileGestalt direct POSIX overwrite with UF_DATAVAULT/immutable flag clearing and storage-class guard fallback, safer VFS grow validation/rollback.",
           "minOSVersion": "27.0"
         }
       ],

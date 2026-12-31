@@ -59,7 +59,7 @@ hardening, device and tweak fixes, diagnostics, and release builds.
 
 | Device | iOS / build | Status | Tested |
 |---|---|---|---|
-| iPhone 17 Pro (`iPhone18,1`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, System/sandbox, RemoteCall, ANE cache scan/clean, lifecycle resume, tweaks and JS tweaks (RepoTweaks / QuickLoader / Saved Tweaks). |
+| iPhone 17 Pro (`iPhone18,1`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, System/sandbox, RemoteCall, ANE cache scan/clean, lifecycle resume, Unblacklist `mis.db` direct write, MobileGestalt overwrite, tweaks and JS tweaks (RepoTweaks / QuickLoader / Saved Tweaks). |
 | iPhone 14 Pro (`iPhone15,2`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, RemoteCall, tweaks and JS tweaks (RepoTweaks / QuickLoader / Saved Tweaks). |
 
 #### Verified by community
@@ -115,10 +115,19 @@ Partial reports / known gaps (not counted as fully verified):
   leftovers from **Tweaks → System → ANE Cache** (`Scan ANE Cache` → `Clean Lara ANE Cache`,
   live % + done/total, lara-owned entries only). iOS also reclaims old purgeable entries
   by itself after roughly 4–5 hours; manual cleanup is immediate and optional.
+- **iOS 27 sandbox / MobileGestalt / Unblacklist (2.2.3)**: Vesper-style sandbox access —
+  the process read-write extension is widened to a zero-length path and real sandbox tokens
+  are issued/consumed for `/`, `/private/var`, `/private/var/MobileDevice/ProvisioningProfiles`
+  and the MobileGestalt cache paths. Unblacklist clears `mis.db` directly with SQLite; on
+  builds where the sandbox still denies POSIX writes to `ProvisioningProfiles`, a temporary
+  directory-vnode path window (`v_name` swap, restored before returning) lets SQLite write the
+  live DB. MobileGestalt writes in place via POSIX with `apfs_own`/`apfs_mod`,
+  `apfs_clear_immutable` (including `UF_DATAVAULT`) and a storage-class guard fallback.
+  VFS grow stays guarded with a pre-write vnode check and byte rollback.
 - **Unblacklist on iOS 26/27**: root-owned `MobileIdentityData` access ladder
   (`apfs_own`/`apfs_mod` with ownership/mode restore), legacy plist read/write, and `mis.db`
   ban-table clearing (`banned_profile_uuids`, `banned_cdhashes`, `online_auth` flags +
-  WAL checkpoint).
+  WAL checkpoint), including direct-write path-window fallback on sandbox-restricted builds.
 - **Larp-iOS customization & saved profile** (integrated by Eld3rly from Lumid-Off/Larp-iOS):
   live Gravity with shake/tilt, Home Screen Snow, Anime Clock, Dynamic Island Glow, status
   bar colors/clock formats, Icon Shapes, Saved Tweaks profile with two-phase respring-aware
