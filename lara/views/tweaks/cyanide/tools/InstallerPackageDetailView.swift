@@ -133,24 +133,6 @@ struct InstallerPackageDetailView: View {
                         }
                         .disabled(working || !mgr.rcready || !mgr.dsready || package.installDisabledReason != nil)
 
-                        Button(role: .destructive) {
-                            guard !working else { return }
-                            working = true
-                            store.uninstallTweak(url: url, tweakID: tweak.id) {
-                                working = false
-                                status = "Uninstalled and disabled."
-                            }
-                        } label: {
-                            Label("Uninstall", systemImage: "trash")
-                        }
-                        .disabled(working)
-                    } else {
-                        Button {
-                            setRepoTweakEnabled(true, url: url, tweak: tweak)
-                        } label: {
-                            Label("Install", systemImage: "arrow.down.circle.fill")
-                        }
-                        .disabled(working || !mgr.rcready || !mgr.dsready || package.installDisabledReason != nil)
                     }
                 } header: {
                     HeaderLabel(text: "Tweak", icon: "switch.2")

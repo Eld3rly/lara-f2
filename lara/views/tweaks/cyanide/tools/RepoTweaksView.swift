@@ -284,24 +284,6 @@ struct RepoTweakDetailView: View {
                         }
                         .disabled(working || !mgr.rcready || !store.sourcesEnabled || tweak.unsupportedMessage != nil)
 
-                        Button(role: .destructive) {
-                            guard !working else { return }
-                            working = true
-                            store.uninstallTweak(url: url, tweakID: tweakID) {
-                                working = false
-                                status = "Uninstalled and disabled."
-                            }
-                        } label: {
-                            Label("Uninstall", systemImage: "trash")
-                        }
-                        .disabled(working)
-                    } else {
-                        Button {
-                            setEnabled(true, tweak: tweak)
-                        } label: {
-                            Label("Install", systemImage: "arrow.down.circle.fill")
-                        }
-                        .disabled(working || !mgr.rcready || !mgr.dsready || !store.sourcesEnabled || tweak.unsupportedMessage != nil)
                     }
                 } header: {
                     HeaderLabel(text: "Tweak", icon: "switch.2")
