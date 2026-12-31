@@ -10,6 +10,14 @@
     <a href="https://github.com/Eld3rly/lara-f2/issues">Issues</a>
   </p>
   <p>
+    <a href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json">
+      <img src="https://img.shields.io/badge/Add%20to-SideStore-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Add to SideStore">
+    </a>
+    <a href="altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json">
+      <img src="https://img.shields.io/badge/Add%20to-AltStore-30D158?style=for-the-badge&logo=apple&logoColor=white" alt="Add to AltStore">
+    </a>
+  </p>
+  <p>
     <a href="https://github.com/Eld3rly/lara-f2">Source</a> •
     <a href="#build-from-source">Build</a> •
     <a href="#credits--licenses">Credits</a>
@@ -132,6 +140,19 @@ All IPA builds for this fork are published on the **fork's Releases page**:
 - **Latest IPA:** https://github.com/Eld3rly/lara-f2/releases/latest/download/lara-f2.ipa
 - **Latest SHA-256:** https://github.com/Eld3rly/lara-f2/releases/latest/download/lara-f2.ipa.sha256
 - **All releases:** https://github.com/Eld3rly/lara-f2/releases
+
+### SideStore / AltStore source
+
+Use the **Add to SideStore** / **Add to AltStore** buttons at the top, or add the source URL manually:
+
+```text
+https://raw.githubusercontent.com/Eld3rly/lara-f2/main/source.json
+```
+
+- **SideStore:** Sources → `+` → paste the URL, or open `sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json`
+- **AltStore Classic:** Browse → Sources → `+` → paste the URL, or open `altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json`
+
+> Custom `sidestore://` / `altstore://` links only work on a device with the matching store installed; if the badges don't open anything from the GitHub app, copy the source URL manually.
 
 1. Download the latest `lara-f2.ipa` (and `lara-f2.ipa.sha256`) from the links above.
 2. Verify the checksum.
