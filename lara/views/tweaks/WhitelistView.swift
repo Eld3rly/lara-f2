@@ -17,6 +17,7 @@ private typealias SQLStep = @convention(c) (OpaquePointer?) -> Int32
 private typealias SQLFinalize = @convention(c) (OpaquePointer?) -> Int32
 private typealias SQLColumnInt64 = @convention(c) (OpaquePointer?, Int32) -> Int64
 private typealias SQLBusyTimeout = @convention(c) (OpaquePointer?, Int32) -> Int32
+private typealias SQLDBReadonly = @convention(c) (OpaquePointer?, UnsafePointer<CChar>?) -> Int32
 
 struct WhitelistView: View {
     @ObservedObject private var mgr = laramgr.shared
@@ -191,6 +192,10 @@ struct WhitelistView: View {
     private func elevate(_ path: String, st: stat, requiredBits: mode_t) -> Bool {
         let uid = getuid()
         let gid = getgid()
+        let clearRC = path.withCString { apfs_clear_immutable($0) }
+        if clearRC != 0 {
+            log("clear immutable failed: \(path) rc=\(clearRC)")
+        }
         if st.st_uid != uid || st.st_gid != gid {
             guard mgr.apfsown(path: path, uid: UInt32(uid), gid: UInt32(gid)) else {
                 log("chown failed: \(path)")
@@ -318,17 +323,25 @@ struct WhitelistView: View {
         return nil
     }
 
-    private func elevateMISDB(_ path: String) -> [ElevatedPath] {
+    private func elevateMISDB(_ path: String) -> (saved: [ElevatedPath], error: String?) {
         var saved: [ElevatedPath] = []
-        let dirChain = [
-            "/private/var/MobileDevice",
-            "/private/var/MobileDevice/ProvisioningProfiles",
-        ]
+        // Elevate the actual parent chain of the selected mis.db candidate
+        // (candidates live under different directories), not just a hardcoded
+        // /private/var/MobileDevice path.
+        var dirChain: [String] = []
+        var cur = (path as NSString).deletingLastPathComponent
+        for _ in 0..<2 {
+            if !cur.isEmpty && cur != "/" {
+                dirChain.append(cur)
+                cur = (cur as NSString).deletingLastPathComponent
+            }
+        }
+        dirChain.reverse()
         for d in dirChain {
             if let (st, err) = statPath(d), err == 0 {
                 guard elevate(d, st: st, requiredBits: 0o700) else {
                     restoreElevated(saved)
-                    return []
+                    return ([], "could not elevate directory \(d)")
                 }
                 saved.append(ElevatedPath(path: d, st: st))
             }
@@ -337,12 +350,12 @@ struct WhitelistView: View {
             if let (st, err) = statPath(p), err == 0 {
                 guard elevate(p, st: st, requiredBits: 0o600) else {
                     restoreElevated(saved)
-                    return []
+                    return ([], "could not elevate file \(p)")
                 }
                 saved.append(ElevatedPath(path: p, st: st))
             }
         }
-        return saved
+        return (saved, nil)
     }
 
     private func restoreElevated(_ saved: [ElevatedPath]) {
@@ -351,11 +364,32 @@ struct WhitelistView: View {
         }
     }
 
-    private func withMISDBAccess<T>(_ path: String, _ body: () -> T) -> T? {
-        let saved = elevateMISDB(path)
-        guard !saved.isEmpty || statPath(path)?.1 == 0 else { return nil }
-        defer { restoreElevated(saved) }
-        return body()
+    private func logMISDBWritableState(_ path: String) {
+        for p in [path, path + "-wal", path + "-shm"] {
+            if let res = statPath(p) {
+                let (st, err) = res
+                if err == 0 {
+                    let accessRC = access(p, W_OK)
+                    log("mis.db diag \(p): \(describeStat(st)) flags=0x\(String(st.st_flags, radix: 16)) accessW=\(accessRC) errno=\(errno)")
+                } else {
+                    log("mis.db diag \(p): missing errno=\(err)")
+                }
+            }
+        }
+        let dir = (path as NSString).deletingLastPathComponent
+        let dirAccess = access(dir, W_OK | X_OK)
+        log("mis.db diag dir \(dir): accessWX=\(dirAccess) errno=\(errno)")
+    }
+
+    private func withMISDBAccess<T>(_ path: String, _ body: () -> T) -> (value: T?, error: String?) {
+        let elev = elevateMISDB(path)
+        if let error = elev.error {
+            log("mis.db elevation failed: \(error)")
+            return (nil, error)
+        }
+        defer { restoreElevated(elev.saved) }
+        logMISDBWritableState(path)
+        return (body(), nil)
     }
 
     private struct SQLiteAPI {
@@ -369,6 +403,7 @@ struct WhitelistView: View {
         let finalize: SQLFinalize
         let columnInt64: SQLColumnInt64
         let busyTimeout: SQLBusyTimeout
+        let dbReadonly: SQLDBReadonly
 
         static func load() -> SQLiteAPI? {
             guard let h = dlopen("/usr/lib/libsqlite3.dylib", RTLD_NOW) else {
@@ -386,13 +421,14 @@ struct WhitelistView: View {
                   let s = sym("sqlite3_step", SQLStep.self),
                   let fin = sym("sqlite3_finalize", SQLFinalize.self),
                   let col = sym("sqlite3_column_int64", SQLColumnInt64.self),
-                  let bt = sym("sqlite3_busy_timeout", SQLBusyTimeout.self) else {
+                  let bt = sym("sqlite3_busy_timeout", SQLBusyTimeout.self),
+                  let ro = sym("sqlite3_db_readonly", SQLDBReadonly.self) else {
                 dlclose(h)
                 return nil
             }
             return SQLiteAPI(handle: h, openV2: o, close: c, errmsg: e, free: f,
                              prepareV2: p, step: s, finalize: fin,
-                             columnInt64: col, busyTimeout: bt)
+                             columnInt64: col, busyTimeout: bt, dbReadonly: ro)
         }
     }
 
@@ -432,6 +468,11 @@ struct WhitelistView: View {
             return (nil, "open rc=\(rc) \(msg)")
         }
         _ = api.busyTimeout(db, 2000)
+        if let d = db, "main".withCString({ api.dbReadonly(d, $0) }) == 1 {
+            let msg = api.errmsg(d).map { String(cString: $0) } ?? "readonly"
+            _ = api.close(d)
+            return (nil, "sqlite opened read-only after elevation (\(msg))")
+        }
         return (db, nil)
     }
 
@@ -456,7 +497,7 @@ struct WhitelistView: View {
             return "mis.db found at \(path) but libsqlite3.dylib unavailable"
         }
         defer { dlclose(api.handle) }
-        let result = withMISDBAccess(path) { () -> String in
+        let accessResult = withMISDBAccess(path) { () -> String in
             let opened = openMISDB(path, api)
             guard let db = opened.0 else {
                 return "mis.db open failed: \(opened.1 ?? "unknown")"
@@ -466,7 +507,10 @@ struct WhitelistView: View {
             log("mis.db status: \(summary)")
             return "\(path)\n\(summary)"
         }
-        return result ?? "mis.db access failed (could not elevate \(path))"
+        if let err = accessResult.error {
+            return "mis.db access failed: \(err)"
+        }
+        return accessResult.value ?? "mis.db access failed (could not elevate \(path))"
     }
 
     private func clearMISDB() -> String {
@@ -479,7 +523,7 @@ struct WhitelistView: View {
             return "libsqlite3.dylib unavailable"
         }
         defer { dlclose(api.handle) }
-        let result = withMISDBAccess(path) { () -> String in
+        let accessResult = withMISDBAccess(path) { () -> String in
             let opened = openMISDB(path, api)
             guard let db = opened.0 else {
                 return "mis.db open failed: \(opened.1 ?? "unknown")"
@@ -511,7 +555,12 @@ struct WhitelistView: View {
             }
             return "mis.db cleared (\(before) -> \(after))"
         }
-        let msg = result ?? "mis.db access failed (could not elevate \(path))"
+        if let err = accessResult.error {
+            let msg = "mis.db access failed: \(err)"
+            log("mis.db clear result: \(msg)")
+            return msg
+        }
+        let msg = accessResult.value ?? "mis.db access failed (could not elevate \(path))"
         log("mis.db clear result: \(msg)")
         return msg
     }
