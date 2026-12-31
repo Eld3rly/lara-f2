@@ -98,8 +98,8 @@ struct TweaksView: View {
                 .disabled(!mgr.vfsready)
             NavigationLink("SystemColor Patcher", destination: SystemColor(mgr: mgr))
                 .disabled(!mgr.sbxready || !mgr.vfsready)
-            NavigationLink("DSC Colors (Permanent)", destination: DscColorsView(mgr: mgr))
-                .disabled(!mgr.vfsready)
+            NavigationLink("Status Bar Colors (All Apps)", destination: DscColorsView(mgr: mgr))
+                .disabled(!mgr.rcready)
         }.laraCardRow()
 
         Section(header: HeaderLabel(text: "System", icon: "gear")) {

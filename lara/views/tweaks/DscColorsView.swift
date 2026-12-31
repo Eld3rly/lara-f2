@@ -1,205 +1,185 @@
 //
 //  DscColorsView.swift
-//  lara — Permanent status bar colors via shared cache patching.
+//  lara — Permanent status bar colors via per-app RemoteCall injection.
+//  Creates a temporary RemoteCall for each running UIKit app, applies
+//  CAFilter status bar colors, then monitors for newly launched apps.
 //
 
 import SwiftUI
 
 struct DscColorsView: View {
     @ObservedObject var mgr: laramgr
-    @State private var batteryColor: Color = .green
-    @State private var tintColor: Color = .blue
-    @State private var labelColor: Color = .white
-    @State private var status: String = ""
-    @State private var isGlobal = false
-    @State private var applying = false
 
-    private let colorTargets: [(String, String, String)] = [
-        ("Battery Green", "UIColor", "greenColor"),
-        ("System Blue",   "UIColor", "systemBlueColor"),
-        ("System Tint",   "UIColor", "tintColor"),
-        ("System Red",    "UIColor", "redColor"),
-        ("System Orange",  "UIColor", "systemOrangeColor"),
-    ]
+    @AppStorage("statusTintWiFi") private var wifiHex = "#39D5FF"
+    @AppStorage("statusTintCellular") private var cellHex = "#A783FF"
+    @AppStorage("statusTintNetwork") private var netHex = "#FFB755"
+    @AppStorage("statusTintBattery") private var batHex = "#4BDF88"
+
+    @State private var status: String = ""
+    @State private var applying = false
+    @State private var injectorActive = false
+    @State private var classDump: String = ""
 
     var body: some View {
         List {
-            if !mgr.dsready {
+            if !mgr.rcready {
                 Section {
-                    Text("Run the exploit first to enable shared cache patching.")
+                    Text("Run the exploit and initialize RemoteCall first.")
                         .foregroundColor(.secondary)
-                } header: {
-                    Text("Status")
-                }.laraCardRow()
+                } header: { Text("Status") }.laraCardRow()
             }
 
             Section {
-                ColorPicker("Battery (green)", selection: $batteryColor, supportsOpacity: false)
-                ColorPicker("System Tint (blue)", selection: $tintColor, supportsOpacity: false)
-                ColorPicker("System Label (white)", selection: $labelColor, supportsOpacity: false)
+                hexColorRow("Wi-Fi / Signal", hex: $wifiHex)
+                hexColorRow("Cellular", hex: $cellHex)
+                hexColorRow("Network Text + Icons", hex: $netHex)
+                hexColorRow("Battery", hex: $batHex)
             } header: {
-                HeaderLabel(text: L("Colors"), icon: "paintpalette")
+                HeaderLabel(text: L("Status Bar Colors"), icon: "paintpalette")
             }.laraCardRow()
 
             Section {
                 Button {
-                    applyColors()
+                    applyAllApps()
                 } label: {
                     HStack {
-                        Label(L("Apply Colors"), systemImage: "memorychip")
-                        if applying {
-                            Spacer()
-                            ProgressView()
-                        }
+                        Label(L("Apply (All Apps)"), systemImage: "app.connected.to.app.below.fill")
+                        if applying { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(!mgr.vfsready || applying)
+                .disabled(!mgr.rcready || applying)
 
-                Button {
-                    applyAllTargets()
+                Button(role: .destructive) {
+                    stopAllApps()
                 } label: {
-                    Label(L("Patch All System Colors"), systemImage: "paintbrush")
+                    Label(L("Stop & Restore"), systemImage: "arrow.uturn.backward")
                 }
-                .disabled(!mgr.vfsready || applying)
+                .disabled(!injectorActive)
 
                 if !status.isEmpty {
                     Text(status)
                         .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(status.contains("OK") || status.contains("applied") ? .green : .orange)
+                        .foregroundColor(statusColor)
                 }
             } header: {
-                HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")
+                HeaderLabel(text: L("Per-App Injection"), icon: "memorychip")
+            } footer: {
+                Text("Creates a RemoteCall into each running app and applies CAFilter colors. Monitors for new apps every 5s. Colors persist until the app is killed.")
+                    .font(.caption2)
             }.laraCardRow()
 
             Section {
-                Text("Patches UIColor singleton CGColor components directly in memory. Changes are immediate in this process. After respring with MAP_SHARED, all processes see the patched cache.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                if !status.isEmpty {
-                    Text(isGlobal ? "Mode: GLOBAL (MAP_SHARED)" : "Mode: LOCAL (runtime)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(isGlobal ? .green : .yellow)
+                Button("Dump Status Bar Classes") { dumpClasses() }
+                if !classDump.isEmpty {
+                    Text(classDump)
+                        .font(.system(.caption2, design: .monospaced))
+                        .textSelection(.enabled)
                 }
             } header: {
-                Text("Info")
+                HeaderLabel(text: L("Diagnostics"), icon: "ladybug")
             }.laraCardRow()
         }
-        .navigationTitle("DSC Colors")
+        .navigationTitle("Status Bar Colors")
+        .onAppear { injectorActive = app_injector_active() }
     }
 
-    private func applyColors() {
+    private var statusColor: Color {
+        if status.contains("Active") || status.contains("Applied") || status.contains("Injecting") { return .green }
+        if status.contains("failed") || status.contains("error") { return .red }
+        return .orange
+    }
+
+    @ViewBuilder
+    private func hexColorRow(_ label: String, hex: Binding<String>) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Circle()
+                .fill(Color(hex: hex.wrappedValue))
+                .frame(width: 20, height: 20)
+            TextField("#RRGGBB", text: hex)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 100)
+                .font(.system(.caption, design: .monospaced))
+        }
+    }
+
+    private func applyAllApps() {
+        guard let sbProc = mgr.sbProc else {
+            status = "SpringBoard RemoteCall not ready"
+            return
+        }
         applying = true
-        status = "Patching..."
-        DispatchQueue.global().async {
-            var ctx = dsc_kwrite_ctx_t()
-            var lines: [String] = []
+        status = "Starting per-app injection..."
 
-            let rc = dsc_kwrite_init(&ctx)
-            guard rc == 0 else { finish("init failed (\(rc))"); return }
+        let palette: [String: String] = [
+            "wifi": wifiHex,
+            "cellular": cellHex,
+            "network": netHex,
+            "battery": batHex
+        ]
+        let json = (try? JSONSerialization.data(withJSONObject: palette))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
 
-            let wr = dsc_kwrite_make_writable(&ctx)
-            guard wr == 0 else {
-                dsc_kwrite_destroy(&ctx)
-                finish("make_writable failed (\(wr))")
-                return
+        DispatchQueue.global(qos: .userInitiated).async {
+            app_injector_start(sbProc, json)
+            DispatchQueue.main.async {
+                applying = false
+                injectorActive = true
+                pollStatus()
             }
-            let global = dsc_kwrite_is_global(&ctx)
+        }
+    }
 
-            let bat = rgb(batteryColor)
-            let tint = rgb(tintColor)
-            let label = rgb(labelColor)
+    private func stopAllApps() {
+        app_injector_stop()
+        injectorActive = false
+        status = "Stopped"
+    }
 
-            let targets: [(String, String, Bool, (Float, Float, Float))] = [
-                ("UIColor", "greenColor", true, bat),
-                ("UIColor", "systemGreenColor", true, bat),
-                ("UIColor", "systemBlueColor", true, tint),
-                ("UIColor", "tintColor", true, tint),
-                ("UIColor", "whiteColor", true, label),
-                ("UIColor", "labelColor", true, label),
+    private func pollStatus() {
+        guard injectorActive else { return }
+        status = app_injector_status() ?? "..."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if self.injectorActive { self.pollStatus() }
+        }
+    }
+
+    private func dumpClasses() {
+        DispatchQueue.global().async {
+            let classes = [
+                "_UIStatusBarWifiSignalView",
+                "_UIStatusBarSignalView",
+                "_UIStatusBarCellularSignalView",
+                "_UIStatusBarCellularNetworkTypeView",
+                "_UIBatteryView",
+                "_UIStatusBarForegroundView",
+                "_UIStatusBarForegroundStyleAttributes",
+                "_UIStatusBarStyleAttributes",
+                "_UIStatusBarItemView",
+                "_UIStatusBarDisplayItemView"
             ]
-
-            var ok = 0
-            var fail = 0
-            for (cls, sel, isClass, c) in targets {
-                let r = dsc_patch_color_at_method(&ctx, cls, sel, isClass,
-                                                   c.0, c.1, c.2, 1.0)
-                if r == 0 {
-                    ok += 1
-                    lines.append("\(sel): OK")
+            var output = ""
+            for cls in classes {
+                if let cStr = dsc_dump_class_methods(cls) {
+                    output += String(cString: cStr) + "\n"
+                    free(cStr)
                 } else {
-                    fail += 1
-                    lines.append("\(sel): skip (\(r))")
+                    output += "\(cls): NOT FOUND\n"
                 }
             }
-
-            dsc_kwrite_destroy(&ctx)
-
-            let mode = global ? "GLOBAL" : "LOCAL"
-            let summary = "\(mode) — \(ok) applied, \(fail) skipped"
-            DispatchQueue.main.async {
-                isGlobal = global
-                status = ([summary] + lines).joined(separator: "\n")
-                applying = false
-            }
+            DispatchQueue.main.async { classDump = output }
         }
     }
+}
 
-    private func applyAllTargets() {
-        applying = true
-        status = "Patching all..."
-        DispatchQueue.global().async {
-            var ctx = dsc_kwrite_ctx_t()
-
-            let rc = dsc_kwrite_init(&ctx)
-            guard rc == 0 else { finish("init failed (\(rc))"); return }
-
-            let wr = dsc_kwrite_make_writable(&ctx)
-            guard wr == 0 else {
-                dsc_kwrite_destroy(&ctx)
-                finish("make_writable failed (\(wr))")
-                return
-            }
-
-            let bat = rgb(batteryColor)
-            let tint = rgb(tintColor)
-
-            let allTargets: [(String, String, (Float, Float, Float))] = [
-                ("greenColor", bat),
-                ("systemGreenColor", bat),
-                ("systemBlueColor", tint),
-                ("tintColor", tint),
-                ("systemTealColor", tint),
-                ("systemCyanColor", tint),
-                ("systemIndigoColor", tint),
-            ].map { ("UIColor", $0.0, $0.1) }
-
-            var ok = 0
-            for (cls, sel, c) in allTargets {
-                let r = dsc_patch_color_at_method(&ctx, cls, sel, true,
-                                                   c.0, c.1, c.2, 1.0)
-                if r == 0 { ok += 1 }
-            }
-
-            dsc_kwrite_destroy(&ctx)
-
-            DispatchQueue.main.async {
-                status = "\(ok)/\(allTargets.count) system colors patched"
-                applying = false
-            }
-        }
-    }
-
-    private func finish(_ msg: String) {
-        DispatchQueue.main.async {
-            status = msg
-            applying = false
-        }
-    }
-
-    private func rgb(_ color: Color) -> (Float, Float, Float) {
-        let uic = UIColor(color)
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        uic.getRed(&r, green: &g, blue: &b, alpha: &a)
-        return (Float(r), Float(g), Float(b))
+private extension Color {
+    init(hex: String) {
+        var h = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if h.hasPrefix("#") { h = String(h.dropFirst()) }
+        guard h.count == 6, let v = UInt64(h, radix: 16) else { self = .white; return }
+        self.init(red: Double((v >> 16) & 0xFF) / 255.0,
+                  green: Double((v >> 8) & 0xFF) / 255.0,
+                  blue: Double(v & 0xFF) / 255.0)
     }
 }

@@ -20,7 +20,7 @@ static BOOL sl_build(IGDiagnosticBridge*b,uint64_t seq,uint64_t app,uint64_t sta
     NSUInteger length=128;BOOL freeWhenDone=YES;uint64_t buffer=0;
     if(!gr_call(b,remote_getClass(p,"NSData"),"dataWithBytesNoCopy:length:freeWhenDone:",@[GR_ARG(bytes),GR_ARG(length),GR_ARG(freeWhenDone)],&buffer,8)||!buffer){RemoteArbCall(p,free,bytes);return NO;}ig_put(p,state,"buffer",buffer);
     uint64_t all=gt_array(b),seen=ig_msg(p,remote_getClass(p,"NSHashTable"),"weakObjectsHashTable",0,0);ig_put(p,state,"seen",seen);if(!seen)return NO;
-    const char*roots[]={"SBStatusBarWindow","SBStatusBarReusePoolWindow","UIStatusBarWindow","_UIStatusBarWindow"};uint64_t rootPredicate=sl_classes(b,roots,4),transaction=remote_getClass(p,"CATransaction");BOOL disabled=YES;
+    const char*roots[]={"SBStatusBarWindow","SBStatusBarReusePoolWindow","UIStatusBarWindow","_UIStatusBarWindow","UIWindow"};uint64_t rootPredicate=sl_classes(b,roots,5),transaction=remote_getClass(p,"CATransaction");BOOL disabled=YES;
     BOOL ok=rootPredicate&&gm_step(b,seq,transaction,"begin",@[],0)&&gm_step(b,seq,transaction,"setDisableActions:",@[GR_ARG(disabled)],0);
     ok=ok&&gm_step(b,seq,all,"removeAllObjects",@[],0)&&gm_step(b,seq,app,"windows",@[],bytes)&&gm_dynamic(b,seq,bytes,"NSArray","filteredArrayUsingPredicate:",@[GR_ARG(rootPredicate)],bytes);
     uint64_t flatten=ig_string(p,"@unionOfArrays.subviews");
@@ -30,8 +30,8 @@ static BOOL sl_build(IGDiagnosticBridge*b,uint64_t seq,uint64_t app,uint64_t sta
     const char*wifi[]={"STUIStatusBarWifiSignalView","STUIStatusBarWifiSignalIconView","_UIStatusBarWifiSignalView"};
     const char*cell[]={"STUIStatusBarCellularSignalView","STUIStatusBarCellularFlatSignalView","STUIStatusBarCellularSmallSignalView","STUIStatusBarDualCellularSignalView","_UIStatusBarCellularSignalView","_UIStatusBarDualCellularSignalView"};
     const char*network[]={"STUIStatusBarCellularNetworkTypeView","_UIStatusBarCellularNetworkTypeView"};
-    const char*battery[]={"STUIStatusBarStaticBatteryView"};
-    const char**classes[]={wifi,cell,network,battery};unsigned counts[]={3,6,2,1};NSArray*kinds=@[@"wifi",@"cellular",@"network",@"battery"];
+    const char*battery[]={"STUIStatusBarStaticBatteryView","_UIBatteryView"};
+    const char**classes[]={wifi,cell,network,battery};unsigned counts[]={3,6,2,2};NSArray*kinds=@[@"wifi",@"cellular",@"network",@"battery"];
     uint64_t noOwned=sl_predicate(b,"NOT (name BEGINSWITH 'lara.statusColors.')",0),notNull=sl_predicate(b,"SELF != %@",ig_msg(p,remote_getClass(p,"NSNull"),"null",0,0));
     uint64_t padding=gt_array(b),dummy=gr_new(b,"CALayer","init",@[]),empty=gt_array(b);if(!dummy||!noOwned||!notNull)return NO;
     [b readOnMain:dummy selector:"setFilters:" argument:empty];for(unsigned i=0;i<8;i++)[b send:padding selector:"addObject:" a:dummy b:0 c:0];ig_put(p,state,"dummy",dummy);
