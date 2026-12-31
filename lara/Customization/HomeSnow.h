@@ -2,6 +2,7 @@
 // No window overlay, gesture interception, injected library or polling timer.
 #import "SnowAppearance.h"
 #import <QuartzCore/QuartzCore.h>
+#include <stdlib.h>
 
 static uint64_t snow_key(RemoteCall *p) { return remote_sel(p, "com.lumid.larp.homeSnow.session"); }
 
@@ -38,28 +39,44 @@ NSString *lara_home_snow(RemoteCall *proc, bool enabled, double density, double 
         uint64_t roots = remote_getClass(proc, "SBRootFolderView"), fallback = remote_getClass(proc, "SBIconContentView");
         if (!roots && !fallback) return @"Snow failed: Home Screen classes unavailable.";
         uint64_t windows = [b readOnMain:app selector:"windows" argument:0];
-        uint64_t count = [b send:windows selector:"count" a:0 b:0 c:0], queue[2048];
-        unsigned head = 0, tail = 0;
+        uint64_t count = [b send:windows selector:"count" a:0 b:0 c:0];
         if (count > 64) return @"Snow failed: unexpected window count.";
-        for (uint64_t i = 0; i < count; i++) queue[tail++] = [b send:windows selector:"objectAtIndex:" a:i b:0 c:0];
+        // DFS per window instead of a global BFS: iPad SpringBoard has a much
+        // wider view tree (widgets/multitasking), so a 2048-node BFS hit the
+        // hierarchy limit before reaching SBRootFolderView. Stop as soon as a
+        // preferred Home Screen root is found.
+        static const unsigned kSnowStackMax = 8192;
+        uint64_t *stack = (uint64_t *)calloc(kSnowStackMax, sizeof(uint64_t));
+        if (!stack) return @"Snow failed: out of memory.";
         NSMutableArray<NSNumber *> *preferred = [NSMutableArray array], *alternates = [NSMutableArray array];
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:20];
-        while (head < tail && !b.failed && deadline.timeIntervalSinceNow > 0) {
-            uint64_t view = queue[head++];
-            BOOL isRoot = roots && [b send:view selector:"isKindOfClass:" a:roots b:0 c:0];
-            BOOL isFallback = fallback && [b send:view selector:"isKindOfClass:" a:fallback b:0 c:0];
-            if (isRoot || isFallback) {
-                NSMutableArray *list = isRoot ? preferred : alternates;
-                if (![list containsObject:@(view)]) [list addObject:@(view)];
-                if (preferred.count > 8 || alternates.count > 8) return @"Snow failed: unexpected Home Screen hierarchy.";
-                if (isRoot) continue;
+        BOOL scanOK = YES;
+        for (uint64_t wi = 0; wi < count && scanOK && preferred.count == 0 && !b.failed && deadline.timeIntervalSinceNow > 0; wi++) {
+            uint64_t win = [b send:windows selector:"objectAtIndex:" a:wi b:0 c:0];
+            if (!win) continue;
+            unsigned sp = 0;
+            stack[sp++] = win;
+            while (sp > 0 && scanOK && !b.failed && deadline.timeIntervalSinceNow > 0) {
+                uint64_t view = stack[--sp];
+                BOOL isRoot = roots && [b send:view selector:"isKindOfClass:" a:roots b:0 c:0];
+                BOOL isFallback = fallback && [b send:view selector:"isKindOfClass:" a:fallback b:0 c:0];
+                if (isRoot || isFallback) {
+                    NSMutableArray *list = isRoot ? preferred : alternates;
+                    if (![list containsObject:@(view)]) [list addObject:@(view)];
+                    if (preferred.count > 8 || alternates.count > 8) { scanOK = NO; break; }
+                    continue;
+                }
+                uint64_t children = [b readOnMain:view selector:"subviews" argument:0];
+                uint64_t childCount = [b send:children selector:"count" a:0 b:0 c:0];
+                if (childCount > 2048) { scanOK = NO; break; }
+                for (uint64_t ci = 0; ci < childCount; ci++) {
+                    if (sp >= kSnowStackMax) { scanOK = NO; break; }
+                    stack[sp++] = [b send:children selector:"objectAtIndex:" a:ci b:0 c:0];
+                }
             }
-            uint64_t children = [b readOnMain:view selector:"subviews" argument:0];
-            count = [b send:children selector:"count" a:0 b:0 c:0];
-            if (count > 256 || tail + count > 2048) return @"Snow failed: Home Screen hierarchy limit reached.";
-            for (uint64_t i = 0; i < count; i++) queue[tail++] = [b send:children selector:"objectAtIndex:" a:i b:0 c:0];
         }
-        if (b.failed || head < tail) return @"Snow failed: could not inspect the Home Screen.";
+        free(stack);
+        if (b.failed || !scanOK) return @"Snow failed: could not inspect the Home Screen.";
         NSArray<NSNumber *> *hosts = preferred.count ? preferred : alternates;
         if (!hosts.count) return @"Snow failed: Home Screen view unavailable. Visit Home, reopen Better lara-f2 and apply again.";
         CGImageRef texture = LarpCreateSnowflakeImage();
