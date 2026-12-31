@@ -295,6 +295,13 @@ struct RepoTweakDetailView: View {
                             Label("Uninstall", systemImage: "trash")
                         }
                         .disabled(working)
+                    } else {
+                        Button {
+                            setEnabled(true, tweak: tweak)
+                        } label: {
+                            Label("Install", systemImage: "arrow.down.circle.fill")
+                        }
+                        .disabled(working || !mgr.rcready || !mgr.dsready || !store.sourcesEnabled || tweak.unsupportedMessage != nil)
                     }
                 } header: {
                     HeaderLabel(text: "Tweak", icon: "switch.2")

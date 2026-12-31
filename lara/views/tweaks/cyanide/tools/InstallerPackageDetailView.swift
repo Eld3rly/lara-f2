@@ -125,6 +125,33 @@ struct InstallerPackageDetailView: View {
                     if let status, !status.isEmpty {
                         Text(L(status)).font(.caption).foregroundColor(.secondary)
                     }
+                    if installed {
+                        Button {
+                            restartRepoTweak(url: url, tweak: tweak)
+                        } label: {
+                            Label("Restart", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(working || !mgr.rcready || !mgr.dsready || package.installDisabledReason != nil)
+
+                        Button(role: .destructive) {
+                            guard !working else { return }
+                            working = true
+                            store.uninstallTweak(url: url, tweakID: tweak.id) {
+                                working = false
+                                status = "Uninstalled and disabled."
+                            }
+                        } label: {
+                            Label("Uninstall", systemImage: "trash")
+                        }
+                        .disabled(working)
+                    } else {
+                        Button {
+                            setRepoTweakEnabled(true, url: url, tweak: tweak)
+                        } label: {
+                            Label("Install", systemImage: "arrow.down.circle.fill")
+                        }
+                        .disabled(working || !mgr.rcready || !mgr.dsready || package.installDisabledReason != nil)
+                    }
                 } header: {
                     HeaderLabel(text: "Tweak", icon: "switch.2")
                 } footer: {
@@ -168,6 +195,20 @@ struct InstallerPackageDetailView: View {
             guard !parsed.isEmpty || store.cachedScript(url: url, tweakID: tid) != nil else { return }
             params = parsed
             values = JSTweakParams.defaultValues(for: parsed, existing: store.values(url: url, tweakID: tid))
+        }
+    }
+
+    private func restartRepoTweak(url: String, tweak: RepoTweakEntry) {
+        guard !working else { return }
+        guard mgr.dsready, mgr.rcready, !mgr.appInBackground else {
+            status = "RemoteCall is not ready. Initialize it first."
+            return
+        }
+        working = true
+        store.setValues(values, url: url, tweakID: tweak.id)
+        store.installTweak(url: url, tweak: tweak) { ok in
+            working = false
+            status = ok ? "Restarted." : "Failed to restart. Check the log."
         }
     }
 
