@@ -961,9 +961,12 @@ static uint64_t r_imp_for_class_sel(uint64_t cls, uint64_t sel)
 static bool r_invoke_invocation_on_main_sync(uint64_t inv)
 {
     if (!r_is_objc_ptr(inv)) { t_r_last_ok = false; return false; }
-    uint64_t mainQ = r_dlsym_call(R_TIMEOUT, "dispatch_get_main_queue",
-                                  0, 0, 0, 0, 0, 0, 0, 0);
-    if (!mainQ || !r_last_call_ok()) { t_r_last_ok = false; return false; }
+    // dispatch_get_main_queue() is a macro around &_dispatch_main_q; there is
+    // no dlsym-able dispatch_get_main_queue symbol. The queue address from
+    // lara's shared-cache libdispatch is the same virtual address in
+    // SpringBoard.
+    uint64_t mainQ = (uint64_t)dispatch_get_main_queue();
+    if (!mainQ) { t_r_last_ok = false; return false; }
     uint64_t invCls = r_class("NSInvocation");
     uint64_t invokeSel = r_sel("invoke");
     uint64_t imp = r_imp_for_class_sel(invCls, invokeSel);
@@ -988,8 +991,7 @@ static void r_release_on_main_async(uint64_t obj)
     uint64_t relSel = r_sel("release");
     uint64_t relImp = r_imp_for_class_sel(cls, relSel);
     if (!relImp) return;
-    uint64_t mainQ = r_dlsym_call(R_TIMEOUT, "dispatch_get_main_queue",
-                                  0, 0, 0, 0, 0, 0, 0, 0);
+    uint64_t mainQ = (uint64_t)dispatch_get_main_queue();
     if (!mainQ) return;
     r_dlsym_call(R_TIMEOUT, "dispatch_sync_f",
                  mainQ, obj, relImp, 0, 0, 0, 0, 0);
@@ -1690,6 +1692,11 @@ void ch_r_release_main_async(uint64_t obj)
 {
     if (!r_is_objc_ptr(obj)) return;
     r_release_on_main_async(obj);
+}
+
+bool ch_r_invoke_on_main_wait(uint64_t inv)
+{
+    return r_invoke_invocation_on_main_sync(inv);
 }
 
 int r_array_items_of_class(uint64_t array, uint64_t cls, uint64_t *out, int cap)

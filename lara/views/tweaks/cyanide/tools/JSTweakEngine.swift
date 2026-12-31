@@ -66,7 +66,7 @@ final class JSTweakEngine {
     }
 
     var hasActiveTimers: Bool {
-        withState { !timers.isEmpty }
+        withState { !timers.isEmpty || hookRefreshTimer != nil }
     }
 
     func setLogHandler(_ handler: @escaping (String) -> Void) {
