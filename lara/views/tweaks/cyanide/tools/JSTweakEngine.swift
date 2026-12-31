@@ -129,6 +129,11 @@ final class JSTweakEngine {
         queue.async { [weak self] in
             guard let self else { return }
             guard self.isActive(gen) else { return }
+            guard self.activeRemote() != nil else {
+                self.log("[\(name)] skipped: RemoteCall is not initialized")
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
             guard ch_remote_begin_operation() else {
                 self.log("[\(name)] skipped: lifecycle is draining RemoteCall")
                 DispatchQueue.main.async { completion?(false) }

@@ -826,7 +826,7 @@ final class TweakProfileStore: ObservableObject {
     }
 
     private var savedQuickLoaderActive: Bool {
-        !QuickLoaderStore.savedJS.isEmpty
+        defaults.bool(forKey: QuickLoaderStore.enabledKey) && !QuickLoaderStore.savedJS.isEmpty
     }
 
     var savedJSTweakCount: Int {

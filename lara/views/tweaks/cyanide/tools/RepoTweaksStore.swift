@@ -878,6 +878,13 @@ final class RepoTweaksStore: ObservableObject {
 
     // MARK: - Install / run / stop
 
+    private var remoteReady: Bool {
+        let mgr = laramgr.shared
+        return mgr.dsready && mgr.rcready && mgr.sbProc != nil
+            && !mgr.appInBackground && !mgr.lifecycleTeardownInFlight
+            && !mgr.backgroundSuspendInFlight && !mgr.sceneTransitioning
+    }
+
     private static func paramsForEngine(url: String, tweak: RepoTweakEntry) -> [JSTweakParam] {
         if !tweak.prefs.isEmpty { return tweak.prefs }
         if let script = RepoTweaksStore.shared.cachedScript(url: url, tweakID: tweak.id) {
@@ -908,6 +915,10 @@ final class RepoTweaksStore: ObservableObject {
     func installTweakSync(url: String, tweak: RepoTweakEntry) -> Bool {
         guard sourcesEnabled else {
             cyLog("Repo sources are turned off.")
+            return false
+        }
+        guard remoteReady else {
+            cyLog("RepoTweaks: RemoteCall is not ready; not installing \(tweak.name)")
             return false
         }
         if let unsupported = tweak.unsupportedMessage, !unsupported.isEmpty {
@@ -1045,6 +1056,10 @@ final class RepoTweaksStore: ObservableObject {
         stopAll()
         guard sourcesEnabled else {
             cyLog("RepoTweaks started 0 enabled tweak(s) (sources off)")
+            return
+        }
+        guard remoteReady else {
+            cyLog("RepoTweaks: RemoteCall is not ready; skipped enabled tweaks")
             return
         }
         var started = 0
