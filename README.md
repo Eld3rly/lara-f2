@@ -146,7 +146,7 @@ All IPA builds for this fork are published on the **fork's Releases page**:
 Use the **Add to SideStore** / **Add to AltStore** buttons at the top, or add the source URL manually:
 
 ```text
-https://raw.githubusercontent.com/Eld3rly/lara-f2/main/source.json
+https://raw.githubusercontent.com/Eld3rly/lara-f2/refs/heads/main/source.json
 ```
 
 - **SideStore:** Sources → `+` → paste the URL, or open `sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2FEld3rly%2Flara-f2%2Fmain%2Fsource.json`
