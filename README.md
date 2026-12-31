@@ -38,6 +38,42 @@ the Terminus runtime, device-support fixes, and the community fork patches credi
 into one build, and continues improving it from there — Terminus integration, MTE/wide-VA
 hardening, device and tweak fixes, diagnostics, and release builds.
 
+### Verified devices
+
+> **Works on your device?** Please leave a comment in the
+> [Reddit release thread](https://www.reddit.com/r/jailbreak/comments/1ywuvhz/better_lara_ios_27_support_tweaks_mte_fixes_and/)
+> or [open an issue](https://github.com/Eld3rly/lara-f2/issues) with your device model,
+> iOS/iPadOS build number, and what you tested (exploit, RemoteCall, tweaks, JS tweaks,
+> 3 App Bypass, etc.) — we'll add confirmed reports to this section. If it fails, attach
+> `lara.log` and **Settings → Device Report** so we can investigate.
+
+#### Verified by maintainer (Eld3rly)
+
+| Device | iOS / build | Status | Tested |
+|---|---|---|---|
+| iPhone 17 Pro (`iPhone18,1`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, System/sandbox, RemoteCall, ANE cache scan/clean, lifecycle resume, tweaks and JS tweaks (RepoTweaks / QuickLoader / Saved Tweaks). |
+| iPhone 14 Pro (`iPhone15,2`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, RemoteCall, tweaks and JS tweaks (RepoTweaks / QuickLoader / Saved Tweaks). |
+
+#### Verified by community
+
+| Device | iOS / build | Status | Source / tested |
+|---|---|---|---|
+| iPhone 14 Pro Max (`iPhone15,3`) | iOS 27.2.1 (`24B156`) | **Working** | Reddit [@frameon](https://www.reddit.com/r/jailbreak/comments/1ywuvhz/better_lara_ios_27_support_tweaks_mte_fixes_and/) — exploit/tweaks tested (not every feature). |
+| iPhone 17 (`iPhone18,3`) | iOS 27.0.1 (`24A446`) | **Working** | GitHub issue #2 — works after updating to current release. |
+| iPhone 17 Pro Max (`iPhone18,2`) | iOS 27.0.1 (`24A446`) | **Working** | Reddit release post — tested successfully. |
+| iPhone 18 Pro Max (`iPhone19,3`) | iOS 27.0.1 (`24A446`) | **Working** | Reddit [@Lgcrmlicdcapp](https://www.reddit.com/r/jailbreak/comments/1ywuvhz/better_lara_ios_27_support_tweaks_mte_fixes_and/) — confirmed working; UI feedback reported. |
+| iPhone Duo (`iPhone19,4`) | iOS 27.1 | **Working** | Reddit [@camhow13](https://www.reddit.com/r/jailbreak/comments/1ywuvhz/better_lara_ios_27_support_tweaks_mte_fixes_and/) — worked when other forks didn't. Note: iOS 27.2 RC `24B91016` currently has no signed profile (issue #12). |
+| iPad Air 5 (`iPad13,16`, M1) | iPadOS 27.0.1 (`24A446`) / 27.2.1 (`24B156`) | **Working** | Reddit [@Jeasimon](https://www.reddit.com/r/jailbreak/comments/1ywuvhz/better_lara_ios_27_support_tweaks_mte_fixes_and/) after M1 fix; GitHub issue #5 (`24B156`, works). |
+| iPad Pro 11-inch 3rd gen (`iPad13,4`, M1) | iPadOS 27.2.1 (`24B156`) | **Working** | GitHub issue #6 — build 146 works, including 3 App Bypass. |
+| iPad Air 13-inch M4 (`iPad16,10`) | iPadOS 27.0 (`24A437`) | **Working** | GitHub issue #8 — works after build 145 M4 tag fix. |
+
+Partial reports / known gaps (not counted as fully verified):
+- **iPhone Air (A19)** — RemoteCall and several tweaks worked on dev builds 110/124, but a SnowBoard theme test caused a reboot (Reddit @iPhone_modder).
+- **iPhone Duo on iOS 27.2 RC (`24B91016`)** — profile unavailable (`404`), tracked in issue #12.
+- **iPhone 11 (`iPhone12,1`, A13/H12) on iOS 27.0 (`24A435`)** — reboots during socket carrier setup; native H12 templates still missing (issue #7).
+- **iPhone 16 (`iPhone17,3`, A18) on iOS 27.0 DB2 (`24A5370h`)** — S9 carrier proof fails (issue #3).
+- **iPad Pro M4 (`iPad16,4`) on iPadOS 27.0 Beta 2 (`24A5370h`)** — Terminus `beta_hybrid` / legacy F2 fails (issue #9).
+
 ### What Better lara-f2 adds
 
 - **Terminus Beta-5 runtime adapted to signed lara profiles** (`v2.0.x-terminus`):
@@ -60,7 +96,7 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   Build 2.2.0 also stops the logger from dropping our own `[terminus]`/`[libkrw]`/`(offs)`/
   `[run]`/`[unblacklist]` lines when their error text contains `com.apple`,
   `Error Domain=` or `NSError` fragments.
-- **jinsb-compatible JS bridge (dev builds)**: `RepoTweaks` now accepts real jinsb `repo.json` sources (`packages[]`, per-package JSON with `script` + `prefs`), maps jinsb `prefs` to lara's parameter UI, and exposes a proxy bridge for `cls()`, `views()`, `obj.method_()/call()`, `after/every` (real stop functions), `pref/onPrefs`, `onSwitch`, `whenGone`, and `device`. `hook()` is intentionally rejected with a clear JS error because in-process method swizzling is required; scripts that rely on it fail visibly. Based on the jinsb API by 34306.
+- **jinsb-compatible JS bridge (2.2.2)**: `RepoTweaks` accepts real jinsb `repo.json` sources (`packages[]`, per-package JSON with `script` + `prefs`), maps jinsb `prefs` to lara's parameter UI, and exposes a proxy bridge for `cls()`, `views()`, `obj.method_()/call()`, `after/every` (real stop functions), `pref/onPrefs`, `onSwitch`, `whenGone`, and `device`. `hook()` is emulated for JS-originated calls via a proxy (`fn(self, orig, args...)`) with a 1s refresh of matching views; native SpringBoard callers outside the JS bridge are not swizzled. Enabled RepoTweaks/QuickLoader JS tweaks are tracked in Saved Tweaks. Initial jinsb shim + cross-app RFC contributed by @lxreeeeeeeeenz in PR #10; based on the jinsb API by 34306.
 - **ANE cache cleanup / storage growth fix (2.2.1)**: earlier lara-f2 and fork builds
   (including Better lara-f2 before build 147) generated a new compiler-clone package and
   compile key for every ANE model load. `aned`/`ANECompilerService` kept those compiled
@@ -86,8 +122,6 @@ hardening, device and tweak fixes, diagnostics, and release builds.
   progress and logs, persisted RemoteCall deactivate/restore state, unified translucent
   section blocks across all screens (opaque Files), and universal Saved Tweaks tracking
   for Larp effects, preference-domain tweaks, Liquid Glass, Fluidity and Cyanide tweaks.
-
-**Verified locally on:** iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) — exploit, System/sandbox, RemoteCall, ANE cache scan/clean and lifecycle resume.
 
 ---
 
@@ -115,7 +149,7 @@ Better lara-f2 fixes.
 | | |
 |---|---|
 | **Supported iOS** | **27.0 – 27.2.1** (27.0 beta `24A5355q`, 27.0 `24A435`/`24A437`, 27.0.1 `24A446`, 27.2 `24B119`, 27.2.1 `24B156`, plus other 27.x builds covered by the profile DB) |
-| **Verified device** | iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) |
+| **Verified devices** | See [Verified devices](#verified-devices) above — maintainer-verified: iPhone 17 Pro (`iPhone18,1`) and iPhone 14 Pro (`iPhone15,2`) on iOS 27.0.1 (`24A446`); plus community-verified iPhones, iPads and iPhone Duo. |
 | **Profile source** | `https://lara-f2.pages.dev/v1/profile/<machine>/<build>.json` (Ed25519-signed, local cache) |
 | **Slide leak** | LZFSE `bvxn` trigger on 27.0–27.2.1; decmpfs ResourceFork (CVE-2026-132412) where available. 27.3+ has neither leak and needs a seeded/cached slide — outside the supported range. |
 | **Primitive** | Data-only arbitrary 64-bit kernel read/write (writable kernel memory only) |
@@ -130,7 +164,7 @@ runtime path.
 
 | Device / class | Status | Notes |
 |---|---|---|
-| iPhone 17 Pro (`iPhone18,1`), iOS 27.0.1 (`24A446`) | **Verified** | Maintainer device; build 95 tested end-to-end. |
+| iPhone 17 Pro (`iPhone18,1`) and iPhone 14 Pro (`iPhone15,2`), iOS 27.0.1 (`24A446`) | **Verified** | Maintainer devices; tested end-to-end (exploit, RemoteCall, tweaks, JS tweaks). See [Verified devices](#verified-devices) for community-verified devices. |
 | iPhone19,3 / arm64e.x1 / iPhone Duo | **Fork-tested, retest requested** | `CPU_SUBTYPE_ARM64E_X1` PAC detection, wide-VA IPC table handling, shared-cache slide translation, target-copy shared page for tagged heap pointers. |
 | iPad 9 (`iPad12,1`, A13) | **Fork-tested, retest requested** | Transient `kread64` retries and OTA launchd RemoteCall fallback/retry ported from `cool3401`. |
 | iPads (`iPad13,` M1 and `iPad16,10` M4, plus all other iPad models) | **Fork-tested / retest requested** | Build 2.2.0 disabled top-byte tag reinjection for `iPad13,*` M1 wide-VA models; build 2.2.1 (build 145+) extends that to **all iPad models** after an `iPad16,10 / 24A437` kernel data abort on a non-canonical `0xf5fffe...` pointer (Apple Silicon iPad 42-bit kernels carry no top-byte MTE tags; 39-bit iPads already have `preserve_tag=false`). `LARA_WIDE_PRESERVE_TAG=1/0` overrides. Also includes H13 compiler-clone fallback when a profile leaves `clone_architecture=null` (fixes aned code 57 / underlying `0x17` on M1 iPad `24B156`), physical-aperture normalization, 42-bit aperture checks, RemoteCall idle-thread selection and notification-driven iPadOS 27 lifecycle recovery from `Ammarrrrrrr` PR #286. |
