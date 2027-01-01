@@ -2002,18 +2002,67 @@ static void jr_pool_pop(uint64_t token) {
 static void jr_release_main(uint64_t obj) {
     if (obj) r_release_on_main_async(obj);
 }
+#define JINSB_SYM_CACHE_CAP 128
+typedef struct {
+    int pid;
+    uint64_t gen;
+    char name[72];
+    uint64_t addr;
+} JinsbSymCacheEntry;
+static pthread_mutex_t gJinsbSymCacheLock = PTHREAD_MUTEX_INITIALIZER;
+static JinsbSymCacheEntry gJinsbSymCache[JINSB_SYM_CACHE_CAP];
+static int gJinsbSymCacheNext = 0;
+
 static uint64_t jr_target_dlsym(const char *fn) {
-    // Resolve INSIDE SpringBoard. -[NSInvocation invokeUsingIMP:] uses the
+    // Resolve INSIDE the target. -[NSInvocation invokeUsingIMP:] uses the
     // arm64e-authenticated function pointer as-is; a pointer returned by
-    // lara's dlsym crashes SpringBoard in __invoking___ with EXC_ARM_PAC_FAIL
-    // (SpringBoard-2027-01-02-011634.ips). The target's dlsym returns a
-    // pointer signed for its own process and works with invokeUsingIMP.
+    // lara's dlsym crashes the target in __invoking___ with EXC_ARM_PAC_FAIL.
+    // The target's dlsym returns a pointer signed for its own process.
+    //
+    // Cache every successful lookup per process generation. After a large
+    // resident tweak starts, target dlsym can start returning NULL for new
+    // lookups; the resident engine must still be able to find its own
+    // associated JSContext and stop/restart tweaks.
     if (!fn || !fn[0]) return 0;
+    int pid = remote_call_current_pid();
+    uint64_t gen = remote_call_current_process_generation();
+    if (pid > 0 && gen) {
+        pthread_mutex_lock(&gJinsbSymCacheLock);
+        for (int i = 0; i < JINSB_SYM_CACHE_CAP; i++) {
+            JinsbSymCacheEntry *e = &gJinsbSymCache[i];
+            if (e->addr && e->pid == pid && e->gen == gen && strcmp(e->name, fn) == 0) {
+                uint64_t hit = e->addr;
+                pthread_mutex_unlock(&gJinsbSymCacheLock);
+                return hit;
+            }
+        }
+        pthread_mutex_unlock(&gJinsbSymCacheLock);
+    }
     uint64_t name = r_alloc_str(fn);
     if (!name) { ch_logf("[jinsb] dlsym name alloc failed for %s\n", fn); return 0; }
     uint64_t fp = r_call_stable(R_TIMEOUT, "dlsym", (uint64_t)-2, name, 0,0,0,0,0,0);
     r_free(name);
-    if (!fp) ch_logf("[jinsb] target dlsym failed for %s\n", fn);
+    if (!fp) {
+        RemoteCall *p = ch_remote_get_session();
+        ch_logf("[jinsb] target dlsym failed for %s (pid=%d gen=%llu broken=%d quiesced=%d ok=%d err=%s)\n",
+                fn, pid, (unsigned long long)gen,
+                p ? (p.isBroken ? 1 : 0) : -1,
+                ch_remote_is_quiesced() ? 1 : 0,
+                r_last_call_ok() ? 1 : 0,
+                (p && p.lastError) ? p.lastError.UTF8String : "-");
+        return 0;
+    }
+    if (pid > 0 && gen && strlen(fn) < sizeof(gJinsbSymCache[0].name)) {
+        pthread_mutex_lock(&gJinsbSymCacheLock);
+        JinsbSymCacheEntry *e = &gJinsbSymCache[gJinsbSymCacheNext];
+        gJinsbSymCacheNext = (gJinsbSymCacheNext + 1) % JINSB_SYM_CACHE_CAP;
+        e->pid = pid;
+        e->gen = gen;
+        strncpy(e->name, fn, sizeof(e->name) - 1);
+        e->name[sizeof(e->name) - 1] = '\0';
+        e->addr = fp;
+        pthread_mutex_unlock(&gJinsbSymCacheLock);
+    }
     return fp;
 }
 // Execute an arbitrary C function with up to 8 integer/pointer arguments on

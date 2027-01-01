@@ -1285,6 +1285,35 @@ final class RepoTweaksStore: ObservableObject {
         d.set(Self.hashScript(finalScript), forKey: Self.installedScriptHashKey(url: url, tweakID: tweak.id))
         d.set(Date().timeIntervalSince1970, forKey: Self.seenKey(url: url, tweakID: tweak.id))
         d.synchronize()
+        // Restart must really unload the old tweak first. resident.js start()
+        // returns "here already" for an identical source and would otherwise
+        // leave hooks/timers/view state from the old run in place.
+        let key = Self.storageKey(url: url, tweakID: tweak.id)
+        if residentKeys.contains(key) || runningKeys.contains(key) || engines[key] != nil {
+            if residentKeys.contains(key) {
+                let ident = residentIdentifier(url: url, tweakID: tweak.id)
+                cyRemoteLock.lock()
+                let stopRC = ch_jinsb_stop(ident)
+                cyRemoteLock.unlock()
+                if stopRC != 0 {
+                    cyLog("RepoTweaks: resident stop failed for \(tweak.name) (rc=\(stopRC))")
+                }
+                residentKeys.remove(key)
+                stopResidentLogPollIfIdle()
+            }
+            let cleanup = {
+                if let engine = self.engines[key] {
+                    engine.stop()
+                    self.engines.removeValue(forKey: key)
+                }
+                self.runningKeys.remove(key)
+                self.appStatus.removeValue(forKey: key)
+                if self.jsHoldKeys.remove(key) != nil {
+                    laramgr.shared.releaseJSTweakBackgroundHold()
+                }
+            }
+            if Thread.isMainThread { cleanup() } else { DispatchQueue.main.sync(execute: cleanup) }
+        }
         startEngine(url: url, tweak: tweak, script: finalScript, values: resolvedValues)
         cyLog("RepoTweaks installed \(tweak.name) (\(tweak.version))")
         TweakProfileStore.shared.notifyExternalDefaultsChanged()
@@ -1328,8 +1357,11 @@ final class RepoTweaksStore: ObservableObject {
             let ident = residentIdentifier(url: url, tweakID: tweakID)
             DispatchQueue.global(qos: .userInitiated).async {
                 cyRemoteLock.lock()
-                _ = ch_jinsb_stop(ident)
+                let stopRC = ch_jinsb_stop(ident)
                 cyRemoteLock.unlock()
+                if stopRC != 0 {
+                    cyLog("RepoTweaks: resident stop failed for \(tweakID) (rc=\(stopRC))")
+                }
             }
         }
         let work = {
