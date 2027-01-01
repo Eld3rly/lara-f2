@@ -1863,11 +1863,17 @@ static void jr_release_main(uint64_t obj) {
     if (obj) r_release_on_main_async(obj);
 }
 static uint64_t jr_target_dlsym(const char *fn) {
-    // Resolve in lara: all referenced symbols (libsystem, libobjc, JSC C API
-    // linked by lara) live in the shared cache at identical addresses in
-    // SpringBoard. (TouchML is used only through ObjC classes.)
+    // Resolve INSIDE SpringBoard. -[NSInvocation invokeUsingIMP:] uses the
+    // arm64e-authenticated function pointer as-is; a pointer returned by
+    // lara's dlsym crashes SpringBoard in __invoking___ with EXC_ARM_PAC_FAIL
+    // (SpringBoard-2027-01-02-011634.ips). The target's dlsym returns a
+    // pointer signed for its own process and works with invokeUsingIMP.
     if (!fn || !fn[0]) return 0;
-    return (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, fn);
+    uint64_t name = r_alloc_str(fn);
+    if (!name) return 0;
+    uint64_t fp = r_call_stable(R_TIMEOUT, "dlsym", (uint64_t)-2, name, 0,0,0,0,0,0);
+    r_free(name);
+    return fp;
 }
 // Execute an arbitrary C function with up to 8 integer/pointer arguments on
 // SpringBoard's main thread via -[NSInvocation invokeUsingIMP:]. The cached
@@ -2127,11 +2133,13 @@ static int jr_prepare_locked(void) {
         types[i] = m ? jr_c("method_getTypeEncoding", m, 0,0,0,0,0,0,0) : 0;
     }
     uint64_t jscPath = r_alloc_str("/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore");
-    uint64_t jsc = jr_c("dlopen", jscPath, 2, 0,0,0,0,0,0);
+    // RTLD_NOW | RTLD_GLOBAL (0xa): target dlsym(RTLD_DEFAULT, ...) must see
+    // the JSC C API symbols when jr_c resolves JSObjectMakeArrayBuffer... .
+    uint64_t jsc = jr_c("dlopen", jscPath, 0xa, 0,0,0,0,0,0);
     r_free(jscPath);
     if (!jsc) { r_settle_us(oldSettle); ch_logf("[jinsb] no JavaScriptCore in SpringBoard\n"); return -1; }
     uint64_t touchPath = r_alloc_str("/System/Library/PrivateFrameworks/TouchML.framework/TouchML");
-    uint64_t touch = jr_c("dlopen", touchPath, 2, 0,0,0,0,0,0);
+    uint64_t touch = jr_c("dlopen", touchPath, 0xa, 0,0,0,0,0,0);
     r_free(touchPath);
     if (!touch) { r_settle_us(oldSettle); ch_logf("[jinsb] no TouchML in SpringBoard\n"); return -1; }
     for (int i = 0; i < 4; i++) {
