@@ -182,7 +182,10 @@ struct JitView: View {
         status = nil
         globallogger.log("(jit) enabling for \(app.bundle)...")
 
-        // Opening the app sends lara to the background; it must keep running while attached.
+        // Opening the app sends lara to the background; it must keep running
+        // while attached, and scene-inactive must not tear down RemoteCall or
+        // suspend the carrier underneath SpringBoard ptrace calls.
+        mgr.beginJitBackgroundHold()
         let startedka = !kaenabled
         if startedka { toggleka() }
         var bgtask = UIBackgroundTaskIdentifier.invalid
@@ -196,6 +199,7 @@ struct JitView: View {
         let done: (String) -> Void = { message in
             finish(message)
             if startedka && kaenabled { toggleka() }
+            mgr.releaseJitBackgroundHold()
             endbgtask()
         }
 

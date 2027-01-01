@@ -161,6 +161,12 @@ final class laramgr: ObservableObject {
     private var axonLiteHoldSkipped = false
     var stageStripBackgroundHold = false
     private var stageStripHoldSkipped = false
+    // JIT Enabler holds the RemoteCall/carrier alive while it launches the
+    // target app (which backgrounds lara) and attaches ptrace through
+    // SpringBoard. Without this, scene-inactive teardown destroyed the
+    // RemoteCall session underneath enable_jit() and suspended the carrier.
+    var jitBackgroundHold = false
+    private var jitHoldSkipped = false
     var wasDsReadyBeforeLifecycle = false
     var wasRcReadyBeforeLifecycle = false
     private var vfsOpSeq = 0
@@ -625,10 +631,11 @@ final class laramgr: ObservableObject {
             completion()
             return
         }
-        if axonLiteBackgroundHold || stageStripBackgroundHold {
+        if axonLiteBackgroundHold || stageStripBackgroundHold || jitBackgroundHold {
             axonLiteHoldSkipped = axonLiteBackgroundHold
             stageStripHoldSkipped = stageStripBackgroundHold
-            print("[lifecycle] suspendForBackground skipped: background hold active (axon=\(axonLiteBackgroundHold) stage=\(stageStripBackgroundHold))")
+            jitHoldSkipped = jitBackgroundHold
+            print("[lifecycle] suspendForBackground skipped: background hold active (axon=\(axonLiteBackgroundHold) stage=\(stageStripBackgroundHold) jit=\(jitBackgroundHold))")
             fflush(stdout)
             logmsg("lifecycle background: background hold keeps RemoteCall/carrier alive")
             completion()
@@ -636,6 +643,7 @@ final class laramgr: ObservableObject {
         }
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
+        jitHoldSkipped = false
         backgroundSuspendInFlight = true
         carrierResumeInFlight = false
         sceneResume.invalidate(suspended: dsready)
@@ -705,13 +713,23 @@ final class laramgr: ObservableObject {
         finishBackgroundHoldIfNeeded()
     }
 
+    func beginJitBackgroundHold() {
+        jitBackgroundHold = true
+    }
+
+    func releaseJitBackgroundHold() {
+        jitBackgroundHold = false
+        finishBackgroundHoldIfNeeded()
+    }
+
     private func finishBackgroundHoldIfNeeded() {
-        guard !axonLiteBackgroundHold, !stageStripBackgroundHold else { return }
-        guard axonLiteHoldSkipped || stageStripHoldSkipped else { return }
+        guard !axonLiteBackgroundHold, !stageStripBackgroundHold, !jitBackgroundHold else { return }
+        guard axonLiteHoldSkipped || stageStripHoldSkipped || jitHoldSkipped else { return }
         guard appInBackground, !sceneIsActive,
               !backgroundSuspendInFlight, !lifecycleTeardownInFlight else { return }
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
+        jitHoldSkipped = false
         appInBackground = false
         suspendForBackground {}
     }
@@ -838,6 +856,7 @@ final class laramgr: ObservableObject {
         appInBackground = false
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
+        jitHoldSkipped = false
         if showrespring {
             showrespring = false
             logmsg("(respring) overlay cleared on foreground")
@@ -1438,7 +1457,7 @@ final class laramgr: ObservableObject {
     #if !DISABLE_REMOTECALL
     func rcinit(process: String, migbypass: Bool = false, completion: ((Bool) -> Void)? = nil) {
         guard dsready, !rcready, !lifecycleTeardownInFlight, !rcrunning,
-              !sceneTransitioning, !appInBackground else {
+              !sceneTransitioning, (!appInBackground || jitBackgroundHold) else {
             completion?(false)
             return
         }
