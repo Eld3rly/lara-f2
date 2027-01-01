@@ -1197,6 +1197,21 @@ final class RepoTweaksStore: ObservableObject {
         if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
     }
 
+    private func rememberTargetApp(url: String, tweakID: String, app: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,
+                  let si = self.sources.firstIndex(where: { $0.url == url }),
+                  let ti = self.sources[si].tweaks.firstIndex(where: { $0.id == tweakID }),
+                  self.sources[si].tweaks[ti].targetApp == nil else { return }
+            let old = self.sources[si]
+            var tweaks = old.tweaks
+            tweaks[ti].targetApp = app
+            self.sources[si] = RepoSource(url: old.url, repoName: old.repoName,
+                                          author: old.author, tweaks: tweaks)
+            self.persist()
+        }
+    }
+
     func installTweakSync(url: String, tweak: RepoTweakEntry) -> Bool {
         guard sourcesEnabled else {
             cyLog("Repo sources are turned off.")
@@ -1210,6 +1225,23 @@ final class RepoTweaksStore: ObservableObject {
             cyLog("RepoTweaks: refusing \(tweak.name): \(unsupported)")
             return false
         }
+        var effectiveTweak = tweak
+        // Cached jinsb sources written before build 196 did not store the
+        // package "app" field. Read the tiny package JSON once at install time
+        // so an app-targeted script is never left running in SpringBoard.
+        if effectiveTweak.jinsbPackage && effectiveTweak.targetApp == nil {
+            let pkgURL = Self.resolveJinsbScriptURL(sourceURL: url, relativePath: effectiveTweak.scriptURL)
+            let pkg = Self.downloadScriptSync(url: url, tweakID: tweak.id, scriptURL: pkgURL,
+                                              maxBytes: Self.maxScriptBytes, timeout: 8)
+            if pkg.ok, let text = pkg.script, let parsed = Self.parseJinsbPackage(text),
+               let app = parsed.app, !app.isEmpty {
+                effectiveTweak.targetApp = app
+                if !parsed.prefs.isEmpty { effectiveTweak.prefs = parsed.prefs }
+                self.rememberTargetApp(url: url, tweakID: tweak.id, app: app)
+                cyLog("RepoTweaks: \(tweak.name) targets \(app) (loaded from package)")
+            }
+        }
+        let tweak = effectiveTweak
         let d = UserDefaults.standard
         let scriptKey = Self.scriptKey(url: url, tweakID: tweak.id)
         let srcKey = Self.scriptSourceKey(url: url, tweakID: tweak.id)
