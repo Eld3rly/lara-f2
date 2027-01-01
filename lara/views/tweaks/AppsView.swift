@@ -52,6 +52,10 @@ struct AppsView: View {
             mgr.logmsg("(sbx) sandbox escape not ready")
             return
         }
+        guard krw_is_operational() != 0 else {
+            mgr.logmsg("(sbx) exploit/KRW not operational (suspended or uninitialized); run/reinitialize exploit while active and retry 3-App Bypass")
+            return
+        }
 
         let fm = FileManager.default
         let roots = [
@@ -142,16 +146,19 @@ struct AppsView: View {
     }
 
     private func finish3apbypass(bundles: [String], key testkey: String, results: [String: Int]) {
-        var processed = 0
+        var removed = 0
+        var already = 0
+        var failed = 0
         for bundlepath in bundles {
             let rc = results[bundlepath] ?? -1
             if rc == 0 {
                 mgr.logmsg("(sbx) removed xattr on: \(bundlepath)")
-                processed += 1
+                removed += 1
             } else if rc == Int(ENOATTR) {
                 mgr.logmsg("(sbx) xattr already missing: \(bundlepath)")
-                processed += 1
+                already += 1
             } else {
+                failed += 1
                 let err = String(cString: strerror(Int32(rc)))
                 mgr.logmsg("(sbx) removexattr failed \(bundlepath) | errno=\(rc) | \(err)")
             }
@@ -165,7 +172,7 @@ struct AppsView: View {
             }
         }
 
-        mgr.logmsg("(sbx) processed \(processed) app(s)")
+        mgr.logmsg("(sbx) processed \(removed + already) app(s) (removed=\(removed), already=\(already), failed=\(failed), total=\(bundles.count))")
         self.scanappssbx()
     }
 

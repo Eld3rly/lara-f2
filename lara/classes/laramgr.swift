@@ -1596,7 +1596,23 @@ final class laramgr: ObservableObject {
     // storage.AppBundles entitlement (containermanagerd and friends).
     func sbxRemovexattrViaHost(_ paths: [String], key: String,
                                completion: @escaping ([String: Int]?) -> Void) {
-        guard dsready, !rcrunning, !lifecycleTeardownInFlight else {
+        guard dsready else {
+            logmsg("(sbx) host removexattr skipped: exploit/sandbox not ready")
+            completion(nil)
+            return
+        }
+        guard krw_is_operational() != 0 else {
+            logmsg("(sbx) host removexattr skipped: KRW suspended/uninitialized (rerun exploit while active and retry)")
+            completion(nil)
+            return
+        }
+        guard !rcrunning else {
+            logmsg("(sbx) host removexattr skipped: RemoteCall busy")
+            completion(nil)
+            return
+        }
+        guard !lifecycleTeardownInFlight else {
+            logmsg("(sbx) host removexattr skipped: lifecycle teardown in flight")
             completion(nil)
             return
         }
@@ -1606,6 +1622,9 @@ final class laramgr: ObservableObject {
         var results: [String: Int] = [:]
         var remaining = paths
 
+        if sbProc == nil || sbProc?.isBroken == true {
+            logmsg("(sbx) SpringBoard RemoteCall unavailable; using root daemons")
+        }
         if let proc = sbProc, !proc.isBroken {
             logmsg("(sbx) trying removexattr via SpringBoard RemoteCall...")
             for path in remaining {
