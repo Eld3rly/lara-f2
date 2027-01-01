@@ -14,6 +14,8 @@
 #import "vnode.h"
 #import "apfs.h"
 #import "vfs.h"
+#import "dsc_kwrite.h"
+#import "AppInjector.h"
 #import "sbx.h"
 #import "IconServices.h"
 #import "rc.h"

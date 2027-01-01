@@ -24,6 +24,8 @@ struct ToolsView: View {
     @State private var pid: pid_t = getpid()
     @State private var status: String?
     @State private var crashname: String = "SpringBoard"
+    @State private var dscResults: [String] = []
+    @State private var dscRunning = false
     
     private enum tokenclass: String, CaseIterable, Identifiable {
         case read = "com.apple.app-sandbox.read"
@@ -251,6 +253,73 @@ struct ToolsView: View {
                 .disabled(!mgr.sbxready)
             } header: {
                 Text("Sandbox")
+            }.laraCardRow()
+            Section {
+                Button {
+                    dscRunning = true
+                    dscResults = []
+                    DispatchQueue.global().async {
+                        var lines: [String] = []
+                        var ctx = dsc_kwrite_ctx_t()
+                        let rc = dsc_kwrite_init(&ctx)
+                        if rc == 0 {
+                            let mode = ctx.file_ready ? "FILE+RUNTIME" : "RUNTIME-ONLY"
+                            lines.append("init: \(mode) | cache=\(String(format: "0x%llx", ctx.cache_base))")
+
+                            var magic = [CChar](repeating: 0, count: 17)
+                            dsc_kwrite_read(&ctx, 0, &magic, 16)
+                            lines.append("header: \(String(cString: magic))")
+
+                            var sym = dsc_symbol_t()
+                            let sr = dsc_resolve_symbol(&ctx,
+                                "/System/Library/Frameworks/UIKit.framework/UIKit",
+                                "_OBJC_CLASS_$_UIColor", &sym)
+                            if sr == 0 {
+                                lines.append("UIColor: vmaddr=\(String(format: "0x%llx", sym.vmaddr)) off=\(String(format: "0x%llx", sym.file_offset))")
+                                free(sym.name)
+                            } else {
+                                lines.append("UIColor: resolve failed (\(sr))")
+                            }
+
+                            let wr = dsc_kwrite_make_writable(&ctx)
+                            if wr == 0 {
+                                let mode = dsc_kwrite_is_global(&ctx) ? "GLOBAL" : "LOCAL"
+                                lines.append("writable: YES (\(mode))")
+                            } else if wr == -2 {
+                                lines.append("writable: NO (VFS not ready)")
+                            } else if wr == -3 {
+                                lines.append("writable: NO (patchentryprot failed)")
+                            } else {
+                                lines.append("writable: NO (init error)")
+                            }
+
+                            dsc_kwrite_destroy(&ctx)
+                        } else {
+                            lines.append("init failed: \(rc)")
+                        }
+                        DispatchQueue.main.async {
+                            dscResults = lines
+                            dscRunning = false
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text("Run DSC Test")
+                        if dscRunning {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(dscRunning)
+
+                ForEach(dscResults, id: \.self) { line in
+                    Text(line)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(line.contains("failed") || line.contains("NO") ? .red : .green)
+                }
+            } header: {
+                Text("Shared Cache kwrite")
             }.laraCardRow()
         }
         .navigationTitle("Tools")
