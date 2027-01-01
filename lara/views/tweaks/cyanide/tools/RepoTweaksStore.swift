@@ -93,6 +93,9 @@ final class RepoTweaksStore: ObservableObject {
 
     private var engines: [String: JSTweakEngine] = [:]
     private var jsHoldKeys: Set<String> = []
+    private var residentKeys: Set<String> = []
+    private var residentLogTimer: DispatchSourceTimer?
+    private let residentLogQueue = DispatchQueue(label: "com.roooot.lara.jinsb.log")
     private var fetchGeneration: [String: UInt64] = [:]
     private let lock = NSLock()
 
@@ -804,6 +807,16 @@ final class RepoTweaksStore: ObservableObject {
     func setValues(_ values: [String: String], url: String, tweakID: String) {
         UserDefaults.standard.set(values, forKey: Self.valuesKey(url: url, tweakID: tweakID))
         let key = Self.storageKey(url: url, tweakID: tweakID)
+        if residentKeys.contains(key), let (_, tweak) = tweak(url: url, tweakID: tweakID) {
+            let ident = residentIdentifier(url: url, tweakID: tweakID)
+            let prefs = residentPrefsJSON(url: url, tweak: tweak, values: values)
+            DispatchQueue.global(qos: .userInitiated).async {
+                cyRemoteLock.lock()
+                _ = ch_jinsb_setPrefs(ident, prefs)
+                cyRemoteLock.unlock()
+            }
+            return
+        }
         if let engine = engines[key] { engine.updateValues(values) }
     }
 
@@ -895,8 +908,92 @@ final class RepoTweaksStore: ObservableObject {
         return []
     }
 
+    private func residentIdentifier(url: String, tweakID: String) -> String {
+        "lara." + Self.storageKey(url: url, tweakID: tweakID)
+    }
+
+    private func residentIdentifierFromStorageKey(_ key: String) -> String {
+        "lara." + key
+    }
+
+    private func residentPrefsJSON(url: String, tweak: RepoTweakEntry, values: [String: String]) -> String {
+        var dict: [String: Any] = [:]
+        for p in Self.paramsForEngine(url: url, tweak: tweak) where p.type != .note {
+            let raw = values[p.name] ?? p.defaultValue
+            switch p.type {
+            case .toggle:
+                dict[p.name] = JSTweakParams.boolValue(raw)
+            case .slider, .number:
+                dict[p.name] = Double(raw) ?? 0
+            default:
+                dict[p.name] = raw
+            }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: dict, options: []),
+              let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
+    }
+
+    private func startResidentEngine(url: String, tweak: RepoTweakEntry, script: String, values: [String: String]) -> Bool {
+        let key = Self.storageKey(url: url, tweakID: tweak.id)
+        cyRemoteLock.lock()
+        defer { cyRemoteLock.unlock() }
+        let prep = ch_jinsb_prepare()
+        guard prep == 0 else {
+            cyLog("RepoTweaks resident unavailable (prepare rc=\(prep)); using local JS bridge")
+            return false
+        }
+        let ident = residentIdentifier(url: url, tweakID: tweak.id)
+        let prefs = residentPrefsJSON(url: url, tweak: tweak, values: values)
+        var result: NSString?
+        let rc = ch_jinsb_start(ident, prefs, script, &result)
+        guard rc == 0 else {
+            cyLog("RepoTweaks resident start failed for \(tweak.name): \(result ?? "unknown")")
+            return false
+        }
+        residentKeys.insert(key)
+        startResidentLogPoll()
+        cyLog("RepoTweaks resident started \(tweak.name) (\(tweak.version))")
+        DispatchQueue.main.async { [weak self] in
+            self?.runningKeys.insert(key)
+            self?.revision &+= 1
+        }
+        return true
+    }
+
+    private func startResidentLogPoll() {
+        guard residentLogTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: residentLogQueue)
+        timer.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            if self.residentKeys.isEmpty { return }
+            cyRemoteLock.lock()
+            let text = ch_jinsb_pollLog()
+            cyRemoteLock.unlock()
+            guard let text, !text.isEmpty else { return }
+            for line in text.components(separatedBy: "\n") where !line.isEmpty {
+                DispatchQueue.main.async {
+                    laramgr.shared.logmsg("(js) \(line)")
+                }
+            }
+        }
+        residentLogTimer = timer
+        timer.resume()
+    }
+
+    private func stopResidentLogPollIfIdle() {
+        if residentKeys.isEmpty {
+            residentLogTimer?.cancel()
+            residentLogTimer = nil
+        }
+    }
+
     private func startEngine(url: String, tweak: RepoTweakEntry, script: String, values: [String: String]) {
         let key = Self.storageKey(url: url, tweakID: tweak.id)
+        if startResidentEngine(url: url, tweak: tweak, script: script, values: values) {
+            return
+        }
         let work = {
             let compiled = JSTweakParams.compile(script: script, values: values)
             self.setValues(compiled.values, url: url, tweakID: tweak.id)
@@ -1017,12 +1114,23 @@ final class RepoTweaksStore: ObservableObject {
 
     func stopTweak(url: String, tweakID: String) {
         let key = Self.storageKey(url: url, tweakID: tweakID)
+        if residentKeys.contains(key) {
+            let ident = residentIdentifier(url: url, tweakID: tweakID)
+            DispatchQueue.global(qos: .userInitiated).async {
+                cyRemoteLock.lock()
+                _ = ch_jinsb_stop(ident)
+                cyRemoteLock.unlock()
+            }
+        }
         let work = {
             if let engine = self.engines[key] {
                 engine.stop()
                 self.engines.removeValue(forKey: key)
             }
             self.runningKeys.remove(key)
+            if self.residentKeys.remove(key) != nil {
+                self.stopResidentLogPollIfIdle()
+            }
             if self.jsHoldKeys.remove(key) != nil {
                 laramgr.shared.releaseJSTweakBackgroundHold()
             }
@@ -1036,6 +1144,16 @@ final class RepoTweaksStore: ObservableObject {
             for (_, engine) in self.engines { engine.stop() }
             self.engines.removeAll()
             self.runningKeys.removeAll()
+            if !self.residentKeys.isEmpty {
+                let ids = self.residentKeys.map { self.residentIdentifierFromStorageKey($0) }
+                self.residentKeys.removeAll()
+                self.stopResidentLogPollIfIdle()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    cyRemoteLock.lock()
+                    for id in ids { _ = ch_jinsb_stop(id) }
+                    cyRemoteLock.unlock()
+                }
+            }
             if !self.jsHoldKeys.isEmpty {
                 let count = self.jsHoldKeys.count
                 self.jsHoldKeys.removeAll()
@@ -1053,6 +1171,16 @@ final class RepoTweaksStore: ObservableObject {
             for (_, engine) in self.engines { engine.stop() }
             self.engines.removeAll()
             self.runningKeys.removeAll()
+            if !self.residentKeys.isEmpty {
+                let ids = self.residentKeys.map { self.residentIdentifierFromStorageKey($0) }
+                self.residentKeys.removeAll()
+                self.stopResidentLogPollIfIdle()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    cyRemoteLock.lock()
+                    for id in ids { _ = ch_jinsb_stop(id) }
+                    cyRemoteLock.unlock()
+                }
+            }
             if !self.jsHoldKeys.isEmpty {
                 let count = self.jsHoldKeys.count
                 self.jsHoldKeys.removeAll()

@@ -1830,3 +1830,271 @@ bool ch_r_method_type_encoding(uint64_t obj, const char *selName, char *out, siz
     return ch_r_read_cstring(enc, out, outLen);
 }
 
+// ===========================================================================
+// jinsb resident engine port (based on 34306/jinsb Resident.m + resident.js)
+// Runs JavaScriptCore inside SpringBoard with TouchML blocks and native
+// imp_implementationWithBlock hooks, so scripts survive lara backgrounding.
+// ===========================================================================
+#include <sys/sysctl.h>
+#import <UIKit/UIKit.h>
+#import "JinsbResidentJS.h"
+
+static uint64_t jr_c(const char *fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3,
+                     uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
+    return r_dlsym_call(R_TIMEOUT, fn, a0, a1, a2, a3, a4, a5, a6, a7);
+}
+static uint64_t jr_m(uint64_t obj, const char *sel, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
+    return r_msg2(obj, sel, a0, a1, a2, a3);
+}
+static uint64_t jr_alloc(uint64_t n) {
+    return jr_c("calloc", n ? n : 1, 1, 0,0,0,0,0,0);
+}
+static uint64_t jr_cstr_dup(const char *s) {
+    if (!s) return 0;
+    uint64_t p = r_alloc_str(s);
+    if (!p) return 0;
+    uint64_t d = jr_c("strdup", p, 0,0,0,0,0,0,0);
+    r_free(p);
+    return d ? d : 0;
+}
+static NSString *jr_js_eval(uint64_t ctx, NSString *code) {
+    if (!ctx || !code) return nil;
+    uint64_t cs = r_nsstr_retained(code.UTF8String);
+    if (!cs) return nil;
+    uint64_t v = r_msg2_main(ctx, "evaluateScript:", cs, 0, 0, 0);
+    r_release(cs);
+    uint64_t exc = r_msg2(ctx, "exception", 0, 0, 0, 0);
+    uint64_t target = exc ? exc : v;
+    if (!target) return nil;
+    uint64_t s = r_msg2(target, "toString", 0, 0, 0, 0);
+    NSString *out = nil;
+    if (s) {
+        char *buf = calloc(1, 262144);
+        if (buf && r_read_nsstring(s, buf, 262144)) {
+            out = [NSString stringWithUTF8String:buf] ?: @"";
+        }
+        free(buf);
+        r_release(s);
+    }
+    if (exc) {
+        r_msg2(ctx, "setException:", 0, 0, 0, 0);
+        r_release(exc);
+    }
+    if (v) r_release(v);
+    return out;
+}
+static uint64_t jr_make_nsnumber_u64(uint64_t v) {
+    uint64_t cls = r_class("NSNumber");
+    return cls ? r_msg2(cls, "numberWithUnsignedLongLong:", v, 0, 0, 0) : 0;
+}
+static void jr_set_global(uint64_t ctx, const char *name, uint64_t obj) {
+    if (!ctx || !name || !obj) return;
+    uint64_t key = r_nsstr_retained(name);
+    if (!key) return;
+    (void)r_msg2_main(ctx, "setObject:forKeyedSubscript:", obj, key, 0, 0);
+    r_release(key);
+}
+typedef struct { const char *sel, *types, *extended; int instance; } jr_shown;
+static const char *jr_show_class(const char *cname, const char *pname, const jr_shown *m, int n) {
+    uint64_t c = r_class(cname);
+    uint64_t js_export = jr_c("objc_getProtocol", r_alloc_str("JSExport"), 0,0,0,0,0,0,0);
+    if (!c || !js_export) return "a class or JSExport is missing";
+    if (jr_c("objc_getProtocol", r_alloc_str(pname), 0,0,0,0,0,0,0)) return NULL;
+    for (int i = 0; i < n; i++) {
+        uint64_t sel = r_sel(m[i].sel);
+        uint64_t mm = jr_c(m[i].instance ? "class_getInstanceMethod" : "class_getClassMethod", c, sel, 0,0,0,0,0,0);
+        if (!sel || !mm) return m[i].sel;
+    }
+    uint64_t p = jr_c("objc_allocateProtocol", r_alloc_str(pname), 0,0,0,0,0,0,0);
+    if (!p || n > 15) return "no protocol";
+    uint64_t list = jr_alloc((uint64_t)(n + 1) * 8);
+    if (!list) return "no memory";
+    uint64_t ptrs[16] = {0};
+    for (int i = 0; i < n; i++) {
+        uint64_t sel = r_sel(m[i].sel);
+        uint64_t types = jr_cstr_dup(m[i].types);
+        if (!types || !sel) return "no memory";
+        uint64_t ok = jr_c("protocol_addMethodDescription", p, sel, types, 1,
+                           m[i].instance ? 1 : 0, 0, 0, 0);
+        (void)ok;
+        ptrs[i] = jr_cstr_dup(m[i].extended ? m[i].extended : m[i].types);
+        if (!ptrs[i]) return "no memory";
+    }
+    if (!ch_remote_write(list, ptrs, (size_t)(n + 1) * 8)) return "no memory";
+    jr_c("protocol_addProtocol", p, js_export, 0,0,0,0,0,0);
+    jr_c("objc_registerProtocol", p, 0,0,0,0,0,0,0);
+    uint8_t tail[24] = {0};
+    if (!ch_remote_read(p + 64, tail, sizeof(tail))) return "no protocol tail";
+    uint32_t psz = 0, flags = 0; uint64_t ext = 0;
+    memcpy(&psz, tail, 4); memcpy(&flags, tail + 4, 4); memcpy(&ext, tail + 8, 8);
+    if (psz < 80 || psz > 0x200 || ext) return "a protocol looks different on this version of iOS";
+    if (!ch_remote_write(p + 72, &list, 8)) return "no protocol list";
+    uint64_t added = jr_c("class_addProtocol", c, p, 0,0,0,0,0,0);
+    return (added & 0xff) ? NULL : "the protocol does not go to the class";
+}
+static uint64_t jr_nsstring_class_method(const char *clsName, const char *sel, uint64_t arg) {
+    uint64_t cls = r_class(clsName);
+    return cls ? jr_m(cls, sel, arg, 0, 0, 0) : 0;
+}
+static NSString *jr_device_json(void) {
+    char model[64] = {0}; size_t sz = sizeof(model) - 1;
+    sysctlbyname("hw.machine", model, &sz, NULL, 0);
+    NSString *sys = [NSString stringWithFormat:@"%s", "27.0"];
+    CGRect b = UIScreen.mainScreen.bounds;
+    NSDictionary *d = @{ @"model": @(model), @"system": sys,
+                         @"width": @(b.size.width), @"height": @(b.size.height),
+                         @"scale": @(UIScreen.mainScreen.scale),
+                         @"duo": @(strcmp(model, "iPhone19,4") == 0) };
+    NSData *j = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
+    return [[NSString alloc] initWithData:j encoding:NSUTF8StringEncoding] ?: @"{}";
+}
+static uint64_t jr_build_id(void) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (const unsigned char *c = (const unsigned char *)kJinsbResidentJS; *c; c++) {
+        h = (h ^ *c) * 0x100000001b3ull;
+    }
+    return h;
+}
+static const char *jr_machine(const char *role, uint64_t router, uint64_t *outCtx) {
+    const uint64_t MEMORY = 0x100000u;
+    uint64_t vmCls = r_class("JSVirtualMachine"), ctxCls = r_class("JSContext");
+    if (!vmCls || !ctxCls) return "JavaScriptCore classes missing";
+    uint64_t vm = jr_m(jr_m(vmCls, "alloc", 0,0,0,0), "init", 0,0,0,0);
+    uint64_t ctx = vm ? jr_m(jr_m(ctxCls, "alloc", 0,0,0,0), "initWithVirtualMachine:", vm, 0,0,0) : 0;
+    if (!ctx) return "no JavaScript context";
+    uint64_t mem = jr_c("mmap", 0, MEMORY, 3, 0x1002, (uint64_t)-1, 0, 0, 0);
+    if (!mem || (mem & 0xfff)) return "no memory";
+    uint64_t ref = jr_m(ctx, "JSGlobalContextRef", 0,0,0,0);
+    uint64_t buf = jr_c("JSObjectMakeArrayBufferWithBytesNoCopy", ref, mem, MEMORY, 0, 0, 0, 0, 0);
+    if (!buf) return "no ArrayBuffer";
+    jr_c("JSValueProtect", ref, buf, 0,0,0,0,0,0);
+    uint64_t jsValueCls = r_class("JSValue");
+    uint64_t val = jsValueCls ? jr_m(jsValueCls, "valueWithJSValueRef:inContext:", buf, ctx, 0, 0) : 0;
+    jr_set_global(ctx, "NSInvocation", r_class("NSInvocation"));
+    jr_set_global(ctx, "NSMethodSignature", r_class("NSMethodSignature"));
+    jr_set_global(ctx, "TMLBlock", r_class("TMLBlock"));
+    jr_set_global(ctx, "__memory", val);
+    jr_set_global(ctx, "__address", jr_make_nsnumber_u64(mem));
+    uint64_t roleStr = r_nsstr_retained(role);
+    jr_set_global(ctx, "__role", roleStr);
+    r_release(roleStr);
+    if (val) r_release(val);
+    NSString *devCode = [NSString stringWithFormat:@"globalThis.__device = %@; globalThis.__build = '%016llx'; 0",
+                         jr_device_json(), (unsigned long long)jr_build_id()];
+    jr_js_eval(ctx, devCode);
+    NSString *res = jr_js_eval(ctx, [NSString stringWithUTF8String:kJinsbResidentJS]);
+    if (![res isEqualToString:@"ready"]) {
+        ch_logf("[jinsb] resident %s init failed: %s\n", role, res.UTF8String ?: "nil");
+        return "resident.js did not start";
+    }
+    *outCtx = ctx;
+    return NULL;
+}
+static int jr_ready(BOOL make, uint64_t *outCtx) {
+    uint64_t nsInv = r_class("NSInvocation");
+    uint64_t key = r_sel("jinsbResidentEngine");
+    if (!nsInv || !key) return -1;
+    uint64_t ctx = jr_c("objc_getAssociatedObject", nsInv, key, 0,0,0,0,0,0);
+    if (ctx) { *outCtx = ctx; return 0; }
+    if (!make) return -1;
+    const char *bad = NULL;
+    const jr_shown invocation[] = {
+        { "getArgument:atIndex:", "v32@0:8Q16q24", NULL, 1 }, { "setArgument:atIndex:", "v32@0:8Q16q24", NULL, 1 },
+        { "getReturnValue:", "v24@0:8Q16", NULL, 1 }, { "setReturnValue:", "v24@0:8Q16", NULL, 1 },
+        { "setTarget:", "v24@0:8@16", NULL, 1 }, { "target", "@16@0:8", NULL, 1 },
+        { "invoke", "v16@0:8", NULL, 1 }, { "retainArguments", "v16@0:8", NULL, 1 },
+        { "invocationWithMethodSignature:", "@24@0:8@16", NULL, 0 }
+    };
+    const jr_shown signature[] = { { "signatureWithObjCTypes:", "@24@0:8Q16", NULL, 0 } };
+    const jr_shown block[] = { { "createBlockWithValueForJSFunction:argumentsEncoding:", "@32@0:8@16@24", "@32@0:8@\"JSValue\"16@\"NSString\"24", 0 } };
+    bad = jr_show_class("NSInvocation", "JinsbInvocation", invocation, 9);
+    if (!bad) bad = jr_show_class("NSMethodSignature", "JinsbSignature", signature, 1);
+    if (!bad) bad = jr_show_class("TMLBlock", "JinsbBlock", block, 1);
+    if (bad) { ch_logf("[jinsb] resident protocol setup failed: %s\n", bad); return -2; }
+    uint64_t routerCtx = 0, scriptsCtx = 0;
+    bad = jr_machine("router", 0, &routerCtx);
+    if (bad) return -3;
+    bad = jr_machine("scripts", routerCtx, &scriptsCtx);
+    if (bad) return -4;
+    jr_c("objc_setAssociatedObject", nsInv, key, scriptsCtx, 1, 0,0,0,0);
+    *outCtx = scriptsCtx;
+    return 0;
+}
+int ch_jinsb_prepare(void) {
+    if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return -1;
+    uint32_t oldSettle = r_settle_us(0);
+    // Restore UIKit/Foundation methods that TouchML categories replace.
+    static const char *kept[4][2] = {
+        {"UITextField", "canPerformAction:withSender:"}, {"UIView", "setGestureRecognizers:"},
+        {"UIAccessibilityCustomAction", "init"}, {"NSURL", "queryParameters"}
+    };
+    uint64_t cls[4] = {0}, sel[4] = {0}, imp[4] = {0}, types[4] = {0};
+    for (int i = 0; i < 4; i++) {
+        cls[i] = r_class(kept[i][0]); sel[i] = r_sel(kept[i][1]);
+        uint64_t m = (cls[i] && sel[i]) ? jr_c("class_getInstanceMethod", cls[i], sel[i], 0,0,0,0,0,0) : 0;
+        imp[i] = m ? jr_c("method_getImplementation", m, 0,0,0,0,0,0,0) : 0;
+        types[i] = m ? jr_c("method_getTypeEncoding", m, 0,0,0,0,0,0,0) : 0;
+    }
+    uint64_t jscPath = r_alloc_str("/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore");
+    uint64_t jsc = jr_c("dlopen", jscPath, 2, 0,0,0,0,0,0);
+    r_free(jscPath);
+    if (!jsc) { r_settle_us(oldSettle); ch_logf("[jinsb] no JavaScriptCore in SpringBoard\n"); return -1; }
+    uint64_t touchPath = r_alloc_str("/System/Library/PrivateFrameworks/TouchML.framework/TouchML");
+    uint64_t touch = jr_c("dlopen", touchPath, 2, 0,0,0,0,0,0);
+    r_free(touchPath);
+    if (!touch) { r_settle_us(oldSettle); ch_logf("[jinsb] no TouchML in SpringBoard\n"); return -1; }
+    for (int i = 0; i < 4; i++) {
+        if (imp[i] && jr_c("class_getMethodImplementation", cls[i], sel[i], 0,0,0,0,0,0) != imp[i]) {
+            jr_c("class_replaceMethod", cls[i], sel[i], imp[i], types[i], 0,0,0,0);
+        }
+    }
+    uint64_t ctx = 0;
+    int rc = jr_ready(YES, &ctx);
+    r_settle_us(oldSettle);
+    return rc;
+}
+static NSString *jr_call(NSString *fn, NSArray *args) {
+    uint64_t ctx = 0;
+    if (jr_ready(YES, &ctx) != 0) return nil;
+    NSData *d = [NSJSONSerialization dataWithJSONObject:args options:0 error:nil];
+    if (!d) return nil;
+    NSString *argText = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+    NSString *code = [NSString stringWithFormat:@"String(__jinsb.%@(...%@))", fn, argText];
+    return jr_js_eval(ctx, code);
+}
+int ch_jinsb_start(NSString *identifier, NSString *prefsJSON, NSString *script, NSString **outResult) {
+    if (!identifier.length || !script.length) return -1;
+    NSString *r = jr_call(@"start", @[identifier, prefsJSON ?: @"{}", script]);
+    if (outResult) *outResult = r;
+    return ([r isEqualToString:@"started"] || [r isEqualToString:@"here already"]) ? 0 : -2;
+}
+int ch_jinsb_stop(NSString *identifier) {
+    if (!identifier.length) return -1;
+    NSString *r = jr_call(@"stop", @[identifier]);
+    return r ? 0 : -1;
+}
+int ch_jinsb_setPrefs(NSString *identifier, NSString *prefsJSON) {
+    if (!identifier.length) return -1;
+    NSString *r = jr_call(@"setPrefs", @[identifier, prefsJSON ?: @"{}"]);
+    return r ? 0 : -1;
+}
+int ch_jinsb_setActive(NSString *identifier, BOOL active) {
+    if (!identifier.length) return -1;
+    NSString *r = jr_call(active ? @"switchOn" : @"switchOff", @[identifier]);
+    return r ? 0 : -1;
+}
+NSString *ch_jinsb_pollLog(void) {
+    uint64_t ctx = 0;
+    if (jr_ready(NO, &ctx) != 0) return nil;
+    NSString *r = jr_call(@"log", @[]);
+    return r.length ? r : nil;
+}
+NSString *ch_jinsb_evaluate(NSString *code) {
+    if (!code) return nil;
+    return jr_call(@"evaluate", @[code]);
+}
+int ch_jinsb_is_available(void) {
+    uint64_t ctx = 0;
+    return jr_ready(NO, &ctx) == 0 ? 1 : 0;
+}
+
