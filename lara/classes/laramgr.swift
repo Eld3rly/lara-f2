@@ -737,35 +737,19 @@ final class laramgr: ObservableObject {
         finishBackgroundHoldIfNeeded()
     }
 
+    // Local (lara-side) JS fallback must not keep RemoteCall/carrier alive in
+    // the background. With Terminus' socket carrier active across suspension,
+    // an app-switcher/SIGKILL teardown walks the fake mbuf and panics in
+    // sbflush (#94; build 191 log had PixelPet local fallback enable keepalive
+    // + hold, then backgrounded -> kernel panic). Resident JS tweaks live in
+    // SpringBoard and persist without this hold, so the fallback now suspends
+    // normally; backgrounding restores the socket queue and closes the carrier.
     func retainJSTweakBackgroundHold() {
-        let work = {
-            self.jsHoldCount += 1
-            if self.jsHoldCount == 1 {
-                self.jsTweakBackgroundHold = true
-                if !kaenabled {
-                    toggleka()
-                    self.jsHoldStartedKA = kaenabled
-                }
-                self.logmsg("(js) background hold active (keepalive=\(self.jsHoldStartedKA ? 1 : 0))")
-            }
-        }
-        if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+        jsHoldCount += 1
     }
 
     func releaseJSTweakBackgroundHold() {
-        let work = {
-            guard self.jsHoldCount > 0 else { return }
-            self.jsHoldCount -= 1
-            guard self.jsHoldCount == 0 else { return }
-            if self.jsTweakBackgroundHold {
-                self.jsTweakBackgroundHold = false
-                if self.jsHoldStartedKA && kaenabled { toggleka() }
-                self.jsHoldStartedKA = false
-                self.logmsg("(js) background hold released")
-                self.finishBackgroundHoldIfNeeded()
-            }
-        }
-        if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+        if jsHoldCount > 0 { jsHoldCount -= 1 }
     }
 
     private func finishBackgroundHoldIfNeeded() {

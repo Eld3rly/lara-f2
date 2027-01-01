@@ -1839,12 +1839,93 @@ bool ch_r_method_type_encoding(uint64_t obj, const char *selName, char *out, siz
 #import <UIKit/UIKit.h>
 #import "JinsbResidentJS.h"
 
+// The resident engine must run exactly like jinsb: every JSC/TouchML/ObjC call
+// goes through SpringBoard's MAIN thread. JavaScriptCore's script VM is only
+// safe on one thread, and TouchML hooks/timers enter the same VM from main.
+// Running JSContext creation/evaluate on our synthetic RemoteCall worker while
+// main evaluates scripts caused EXC_ARM_PAC_FAIL, WTF::String::String
+// doesNotRecognizeSelector aborts, and MTE guard faults in the worker's
+// pthread_exit TSD cleanup (build 190/191 SpringBoard crashes).
+static pthread_mutex_t gJinsbMainLock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t gJinsbCallGen = 0;
+static uint64_t gJinsbCallSig = 0;
+static uint64_t gJinsbCallInv = 0;
+static uint64_t gJinsbCallBuf = 0;
+
+static uint64_t jr_pool_push(void) {
+    return r_call_stable(R_TIMEOUT, "objc_autoreleasePoolPush", 0,0,0,0,0,0,0,0);
+}
+static void jr_pool_pop(uint64_t token) {
+    if (!token) return;
+    r_call_stable(R_TIMEOUT, "objc_autoreleasePoolPop", token, 0,0,0,0,0,0,0);
+}
+static void jr_release_main(uint64_t obj) {
+    if (obj) r_release_on_main_async(obj);
+}
+static uint64_t jr_target_dlsym(const char *fn) {
+    // Resolve in lara: all referenced symbols (libsystem, libobjc, JSC C API
+    // linked by lara) live in the shared cache at identical addresses in
+    // SpringBoard. (TouchML is used only through ObjC classes.)
+    if (!fn || !fn[0]) return 0;
+    return (uint64_t)(uintptr_t)dlsym(RTLD_DEFAULT, fn);
+}
+// Execute an arbitrary C function with up to 8 integer/pointer arguments on
+// SpringBoard's main thread via -[NSInvocation invokeUsingIMP:]. The cached
+// invocation uses signature "QQQQQQQQQ" exactly like jinsb resident.js.
 static uint64_t jr_c(const char *fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3,
                      uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
-    return r_dlsym_call(R_TIMEOUT, fn, a0, a1, a2, a3, a4, a5, a6, a7);
+    if (!fn) return 0;
+    uint64_t fp = jr_target_dlsym(fn);
+    if (!fp) return 0;
+    pthread_mutex_lock(&gJinsbMainLock);
+    uint64_t gen = remote_call_current_process_generation();
+    if (!gen || gJinsbCallGen != gen || !gJinsbCallInv || !gJinsbCallBuf) {
+        gJinsbCallGen = 0; gJinsbCallSig = 0; gJinsbCallInv = 0; gJinsbCallBuf = 0;
+        uint64_t types = r_alloc_str("QQQQQQQQQ");
+        uint64_t nsms = r_class("NSMethodSignature");
+        uint64_t nsinv = r_class("NSInvocation");
+        uint64_t sig = (types && nsms) ? r_msg_retained_return(nsms, r_sel("signatureWithObjCTypes:"), types, 0,0,0) : 0;
+        if (types) r_free(types);
+        uint64_t inv = (sig && nsinv) ? r_msg_retained_return(nsinv, r_sel("invocationWithMethodSignature:"), sig, 0,0,0) : 0;
+        uint64_t buf = inv ? r_call_stable(R_TIMEOUT, "calloc", 1, 80, 0,0,0,0,0,0) : 0;
+        if (!sig || !inv || !buf) {
+            if (inv) jr_release_main(inv);
+            if (sig) jr_release_main(sig);
+            if (buf) r_free(buf);
+            pthread_mutex_unlock(&gJinsbMainLock);
+            return 0;
+        }
+        gJinsbCallSig = sig;
+        gJinsbCallInv = inv;
+        gJinsbCallBuf = buf;
+        gJinsbCallGen = gen;
+    }
+    uint64_t args[8] = { a0, a1, a2, a3, a4, a5, a6, a7 };
+    uint8_t buf[80]; memset(buf, 0, sizeof(buf)); memcpy(buf, args, 64);
+    if (!ch_remote_write(gJinsbCallBuf, buf, sizeof(buf))) {
+        pthread_mutex_unlock(&gJinsbMainLock);
+        return 0;
+    }
+    uint64_t setArgSel = r_sel("setArgument:atIndex:");
+    for (int i = 0; i < 8; i++) {
+        r_msg(gJinsbCallInv, setArgSel, gJinsbCallBuf + (uint64_t)i * 8, (uint64_t)i, 0, 0);
+        if (!r_last_call_ok()) {
+            pthread_mutex_unlock(&gJinsbMainLock);
+            return 0;
+        }
+    }
+    r_msg2_main(gJinsbCallInv, "invokeUsingIMP:", fp, 0, 0, 0);
+    uint64_t result = 0;
+    if (r_last_main_ok()) {
+        uint64_t outBuf = gJinsbCallBuf + 64;
+        r_msg(gJinsbCallInv, r_sel("getReturnValue:"), outBuf, 0, 0, 0);
+        if (r_last_call_ok()) ch_remote_read(outBuf, &result, sizeof(result));
+    }
+    pthread_mutex_unlock(&gJinsbMainLock);
+    return result;
 }
 static uint64_t jr_m(uint64_t obj, const char *sel, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
-    return r_msg2(obj, sel, a0, a1, a2, a3);
+    return r_msg2_main(obj, sel, a0, a1, a2, a3);
 }
 static uint64_t jr_alloc(uint64_t n) {
     return jr_c("calloc", n ? n : 1, 1, 0,0,0,0,0,0);
@@ -1862,11 +1943,11 @@ static NSString *jr_js_eval(uint64_t ctx, NSString *code) {
     uint64_t cs = r_nsstr_retained(code.UTF8String);
     if (!cs) return nil;
     uint64_t v = r_msg2_main(ctx, "evaluateScript:", cs, 0, 0, 0);
-    r_release(cs);
-    uint64_t exc = r_msg2(ctx, "exception", 0, 0, 0, 0);
+    jr_release_main(cs);
+    uint64_t exc = r_msg2_main(ctx, "exception", 0, 0, 0, 0);
     uint64_t target = exc ? exc : v;
     if (!target) return nil;
-    uint64_t s = r_msg2(target, "toString", 0, 0, 0, 0);
+    uint64_t s = r_msg2_main(target, "toString", 0, 0, 0, 0);
     NSString *out = nil;
     if (s) {
         char *buf = calloc(1, 262144);
@@ -1874,25 +1955,20 @@ static NSString *jr_js_eval(uint64_t ctx, NSString *code) {
             out = [NSString stringWithUTF8String:buf] ?: @"";
         }
         free(buf);
-        r_release(s);
     }
-    if (exc) {
-        r_msg2(ctx, "setException:", 0, 0, 0, 0);
-        r_release(exc);
-    }
-    if (v) r_release(v);
+    if (exc) r_msg2_main(ctx, "setException:", 0, 0, 0, 0);
     return out;
 }
 static uint64_t jr_make_nsnumber_u64(uint64_t v) {
     uint64_t cls = r_class("NSNumber");
-    return cls ? r_msg2(cls, "numberWithUnsignedLongLong:", v, 0, 0, 0) : 0;
+    return cls ? jr_m(cls, "numberWithUnsignedLongLong:", v, 0, 0, 0) : 0;
 }
 static void jr_set_global(uint64_t ctx, const char *name, uint64_t obj) {
     if (!ctx || !name || !obj) return;
     uint64_t key = r_nsstr_retained(name);
     if (!key) return;
     (void)r_msg2_main(ctx, "setObject:forKeyedSubscript:", obj, key, 0, 0);
-    r_release(key);
+    jr_release_main(key);
 }
 typedef struct { const char *sel, *types, *extended; int instance; } jr_shown;
 static const char *jr_show_class(const char *cname, const char *pname, const jr_shown *m, int n) {
@@ -1993,8 +2069,7 @@ static const char *jr_machine(const char *role, uint64_t router, uint64_t *outCt
     jr_set_global(ctx, "__address", jr_make_nsnumber_u64(mem));
     uint64_t roleStr = r_nsstr_retained(role);
     jr_set_global(ctx, "__role", roleStr);
-    r_release(roleStr);
-    if (val) r_release(val);
+    jr_release_main(roleStr);
     NSString *devCode = [NSString stringWithFormat:@"globalThis.__device = %@; globalThis.__build = '%016llx'; 0",
                          jr_device_json(), (unsigned long long)jr_build_id()];
     jr_js_eval(ctx, devCode);
@@ -2072,7 +2147,9 @@ static int jr_prepare_locked(void) {
 int ch_jinsb_prepare(void) {
     if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return -1;
     if (!ch_remote_begin_operation()) return -10;
+    uint64_t pool = jr_pool_push();
     int rc = jr_prepare_locked();
+    jr_pool_pop(pool);
     ch_remote_end_operation();
     return rc;
 }
@@ -2092,7 +2169,9 @@ static NSString *jr_call_locked(NSString *fn, NSArray *args) {
 }
 static NSString *jr_call(NSString *fn, NSArray *args) {
     if (!ch_remote_begin_operation()) return nil;
+    uint64_t pool = jr_pool_push();
     NSString *out = jr_call_locked(fn, args);
+    jr_pool_pop(pool);
     ch_remote_end_operation();
     return out;
 }
@@ -2123,9 +2202,11 @@ NSString *ch_jinsb_pollLog(void) {
     // synthetic RemoteCall worker; otherwise destroy races the poll and
     // quarantines the session as an unresolved worker.
     if (!ch_remote_begin_operation()) return nil;
+    uint64_t pool = jr_pool_push();
     NSString *r = nil;
     uint64_t ctx = 0;
     if (jr_ready(NO, &ctx) == 0) r = jr_call_locked(@"log", @[]);
+    jr_pool_pop(pool);
     ch_remote_end_operation();
     return r.length ? r : nil;
 }
@@ -2135,8 +2216,10 @@ NSString *ch_jinsb_evaluate(NSString *code) {
 }
 int ch_jinsb_is_available(void) {
     if (!ch_remote_begin_operation()) return 0;
+    uint64_t pool = jr_pool_push();
     uint64_t ctx = 0;
     int ok = jr_ready(NO, &ctx) == 0;
+    jr_pool_pop(pool);
     ch_remote_end_operation();
     return ok ? 1 : 0;
 }
