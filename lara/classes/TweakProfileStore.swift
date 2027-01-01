@@ -1846,7 +1846,11 @@ final class TweakProfileStore: ObservableObject {
                             }
                         }
                         for pair in repoTweaksSnapshot {
-                            report(pair.tweak.name, .applied, "JS tweak started")
+                            if let app = pair.tweak.targetApp, !app.isEmpty {
+                                report(pair.tweak.name, .skipped, "Inject into \(app) to run")
+                            } else {
+                                report(pair.tweak.name, .applied, "JS tweak started")
+                            }
                         }
                         if quickLoaderActive {
                             report(quickLoaderName.isEmpty ? "QuickLoader JS" : quickLoaderName, .applied, "JS tweak started")

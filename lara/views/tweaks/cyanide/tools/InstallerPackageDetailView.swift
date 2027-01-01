@@ -110,7 +110,7 @@ struct InstallerPackageDetailView: View {
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Enabled")
-                            Text(L(running ? "Running" : (installed ? (mgr.rcready ? "Enabled" : "Enabled · waiting for RemoteCall") : "Disabled")))
+                            Text(L(running ? (tweak.isAppTargeted ? "Injected into \(tweak.targetApp ?? "app")" : "Running") : (installed ? (mgr.rcready ? (tweak.isAppTargeted ? "Enabled · tap Restart to inject" : "Enabled") : "Enabled · waiting for RemoteCall") : "Disabled")))
                                 .font(.caption)
                                 .foregroundColor(running ? .green : .secondary)
                         }
@@ -125,11 +125,14 @@ struct InstallerPackageDetailView: View {
                     if let status, !status.isEmpty {
                         Text(L(status)).font(.caption).foregroundColor(.secondary)
                     }
+                    if let appStatus = store.appStatus[key], !appStatus.isEmpty {
+                        Text(L(appStatus)).font(.caption).foregroundColor(appStatus.hasPrefix("Failed") ? .orange : .secondary)
+                    }
                     if installed {
                         Button {
                             restartRepoTweak(url: url, tweak: tweak)
                         } label: {
-                            Label("Restart", systemImage: "arrow.clockwise")
+                            Label(tweak.isAppTargeted ? "Inject Again" : "Restart", systemImage: "arrow.clockwise")
                         }
                         .disabled(working || !mgr.rcready || !mgr.dsready || package.installDisabledReason != nil)
 
@@ -139,6 +142,8 @@ struct InstallerPackageDetailView: View {
                 } footer: {
                     if !mgr.rcready {
                         Text("JavaScript tweaks need an open SpringBoard RemoteCall session.")
+                    } else if let app = tweak.targetApp, !app.isEmpty {
+                        Text("Runs inside \(app). Enabling or tapping Inject Again opens that app and injects the script; it ends when the app is closed.")
                     }
                 }.laraCardRow()
             } else {
@@ -190,7 +195,11 @@ struct InstallerPackageDetailView: View {
         store.setValues(values, url: url, tweakID: tweak.id)
         store.installTweak(url: url, tweak: tweak) { ok in
             working = false
-            status = ok ? "Restarted." : "Failed to restart. Check the log."
+            if ok, let app = tweak.targetApp, !app.isEmpty {
+                status = "Injecting into \(app)…"
+            } else {
+                status = ok ? "Restarted." : "Failed to restart. Check the log."
+            }
         }
     }
 
@@ -205,7 +214,11 @@ struct InstallerPackageDetailView: View {
             store.setValues(values, url: url, tweakID: tweak.id)
             store.installTweak(url: url, tweak: tweak) { ok in
                 working = false
-                status = ok ? "Enabled and running." : "Failed to run. Check the log."
+                if ok, let app = tweak.targetApp, !app.isEmpty {
+                    status = "Enabled. Injecting into \(app)…"
+                } else {
+                    status = ok ? "Enabled and running." : "Failed to run. Check the log."
+                }
             }
         } else {
             working = true

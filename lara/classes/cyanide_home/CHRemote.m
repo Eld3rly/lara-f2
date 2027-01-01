@@ -21,6 +21,65 @@ static int gCHRemoteLastPid = 0;
 static uint64_t gCHRemoteLastTask = 0;
 static uint64_t gCHRemoteGeneration = 0;
 static pthread_mutex_t gCHRemoteLock = PTHREAD_MUTEX_INITIALIZER;
+
+// Per-thread RemoteCall override used by app-targeted jinsb engines. All
+// r_* helpers resolve the session through ch_remote_get_session(), so a
+// background injection thread can talk to Telegram while every other lara
+// thread keeps using the global SpringBoard session.
+#define R_THREAD_SESSION_MAX 4
+typedef struct {
+    uintptr_t proc;
+    uint64_t gen;
+} RThreadSession;
+static __thread RThreadSession tRThreadSessions[R_THREAD_SESSION_MAX];
+static __thread int tRThreadSessionDepth = 0;
+
+static pthread_mutex_t gGenMapLock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t gGenCounter = 0;
+typedef struct { int pid; uint64_t task; uint64_t gen; } RGenMapEntry;
+static RGenMapEntry gGenMap[16];
+static int gGenMapNext = 0;
+
+static uint64_t r_generation_for_target(int pid, uint64_t task) {
+    pthread_mutex_lock(&gGenMapLock);
+    for (int i = 0; i < 16; i++) {
+        if (gGenMap[i].gen && gGenMap[i].pid == pid && gGenMap[i].task == task) {
+            uint64_t gen = gGenMap[i].gen;
+            pthread_mutex_unlock(&gGenMapLock);
+            return gen;
+        }
+    }
+    uint64_t gen = ++gGenCounter;
+    gGenMap[gGenMapNext].pid = pid;
+    gGenMap[gGenMapNext].task = task;
+    gGenMap[gGenMapNext].gen = gen;
+    gGenMapNext = (gGenMapNext + 1) % 16;
+    pthread_mutex_unlock(&gGenMapLock);
+    return gen;
+}
+
+static bool ch_remote_push_thread_session(RemoteCall *proc) {
+    if (!proc) return false;
+    if (tRThreadSessionDepth >= R_THREAD_SESSION_MAX) {
+        ch_logf("[jinsb] thread session stack overflow\n");
+        return false;
+    }
+    int pid = (int)proc.pid;
+    uint64_t task = proc.taskAddr;
+    tRThreadSessions[tRThreadSessionDepth].proc = (uintptr_t)(__bridge void *)proc;
+    tRThreadSessions[tRThreadSessionDepth].gen =
+        (pid > 0 && task) ? r_generation_for_target(pid, task) : ++gGenCounter;
+    tRThreadSessionDepth++;
+    return true;
+}
+
+static void ch_remote_pop_thread_session(void) {
+    if (tRThreadSessionDepth > 0) {
+        tRThreadSessionDepth--;
+        tRThreadSessions[tRThreadSessionDepth].proc = 0;
+        tRThreadSessions[tRThreadSessionDepth].gen = 0;
+    }
+}
 static pthread_mutex_t gOpLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t gOpCond = PTHREAD_COND_INITIALIZER;
 static int gOpActiveCount = 0;
@@ -87,7 +146,7 @@ void ch_remote_set_session(RemoteCall *proc) {
     }
     bool sameTarget = (pid > 0 && task != 0 &&
                        pid == gCHRemoteLastPid && task == gCHRemoteLastTask);
-    if (!sameTarget) gCHRemoteGeneration++;
+    if (!sameTarget) gCHRemoteGeneration = r_generation_for_target(pid, task);
     gCHRemoteLastPid = pid;
     gCHRemoteLastTask = task;
     gCHRemoteProc = proc;
@@ -97,6 +156,10 @@ void ch_remote_set_session(RemoteCall *proc) {
 }
 
 RemoteCall *ch_remote_get_session(void) {
+    if (tRThreadSessionDepth > 0) {
+        RThreadSession *ts = &tRThreadSessions[tRThreadSessionDepth - 1];
+        if (ts->proc) return (__bridge RemoteCall *)(void *)ts->proc;
+    }
     pthread_mutex_lock(&gCHRemoteLock);
     RemoteCall *p = gCHRemoteProc;
     pthread_mutex_unlock(&gCHRemoteLock);
@@ -114,6 +177,9 @@ int remote_call_current_pid(void) {
 }
 
 uint64_t remote_call_current_process_generation(void) {
+    if (tRThreadSessionDepth > 0) {
+        return tRThreadSessions[tRThreadSessionDepth - 1].gen;
+    }
     pthread_mutex_lock(&gCHRemoteLock);
     uint64_t gen = gCHRemoteGeneration;
     pthread_mutex_unlock(&gCHRemoteLock);
@@ -894,11 +960,12 @@ static bool r_write_remote_arg(uint64_t remoteBuf, const void *arg, size_t argSi
 // unrelated process. Every entry, the scratch buffer and the keep ring are
 // also tagged with remote_call_current_process_generation(); entries of an
 // older incarnation of the same pid are dropped locally and never messaged.
-#define R_INV_CACHE_CAP 128
+#define R_INV_CACHE_CAP 256
 #define R_INV_ARG_SLOT  64
 #define R_INV_RET_SLOT  64
 #define R_INV_SCRATCH   (4 * R_INV_ARG_SLOT + R_INV_RET_SLOT)
-#define R_INV_KEEP_CAP  512
+#define R_INV_KEEP_CAP  128
+#define R_INV_KEEP_SESSIONS 4
 
 typedef struct {
     int pid;
@@ -914,16 +981,21 @@ typedef struct {
 
 static pthread_mutex_t gInvLock = PTHREAD_MUTEX_INITIALIZER;
 static RemoteInvocationEntry gInvCache[R_INV_CACHE_CAP];
+static RemoteInvocationEntry gInvNoEntry;
 static uint64_t gInvClock = 0;
 static int gInvScratchPid = 0;
 static uint64_t gInvScratchGen = 0;
 static uint64_t gInvScratch = 0;   // 4 argument slots, then the return slot
-static int gInvKeepPid = 0;
-static uint64_t gInvKeepGen = 0;
-static uint64_t gInvKeep[R_INV_KEEP_CAP];
-static int gInvKeepNext = 0;
+typedef struct {
+    int pid;
+    uint64_t gen;
+    int next;
+    uint64_t objs[R_INV_KEEP_CAP];
+} RInvKeepRing;
+static RInvKeepRing gInvKeepRings[R_INV_KEEP_SESSIONS];
 
 #define R_IMP_CACHE_CAP 64
+static uint64_t gImpCacheGen[R_IMP_CACHE_CAP];
 static uint64_t gImpCacheCls[R_IMP_CACHE_CAP];
 static uint64_t gImpCacheSel[R_IMP_CACHE_CAP];
 static uint64_t gImpCacheImp[R_IMP_CACHE_CAP];
@@ -933,9 +1005,10 @@ static pthread_mutex_t gImpCacheLock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t r_imp_for_class_sel(uint64_t cls, uint64_t sel)
 {
     if (!cls || !sel) return 0;
+    uint64_t gen = remote_call_current_process_generation();
     pthread_mutex_lock(&gImpCacheLock);
     for (int i = 0; i < R_IMP_CACHE_CAP; i++) {
-        if (gImpCacheCls[i] == cls && gImpCacheSel[i] == sel) {
+        if (gImpCacheGen[i] == gen && gImpCacheCls[i] == cls && gImpCacheSel[i] == sel) {
             uint64_t hit = gImpCacheImp[i];
             pthread_mutex_unlock(&gImpCacheLock);
             return hit;
@@ -951,6 +1024,7 @@ static uint64_t r_imp_for_class_sel(uint64_t cls, uint64_t sel)
     pthread_mutex_lock(&gImpCacheLock);
     int slot = gImpCacheNext;
     gImpCacheNext = (gImpCacheNext + 1) % R_IMP_CACHE_CAP;
+    gImpCacheGen[slot] = gen;
     gImpCacheCls[slot] = cls;
     gImpCacheSel[slot] = sel;
     gImpCacheImp[slot] = imp;
@@ -958,14 +1032,51 @@ static uint64_t r_imp_for_class_sel(uint64_t cls, uint64_t sel)
     return imp;
 }
 
+// Resolve the target's main dispatch queue inside the target process. A plain
+// app can have a different dyld shared-cache slide than lara; then lara's
+// &_dispatch_main_q is a data pointer that does not exist at that address in
+// the app. Target dlsym returns the queue address for the target itself.
+static pthread_mutex_t gMainQCacheLock = PTHREAD_MUTEX_INITIALIZER;
+static struct { int pid; uint64_t gen; uint64_t addr; } gMainQCache[8];
+static int gMainQCacheNext = 0;
+
+static uint64_t r_target_main_queue(void)
+{
+    int pid = remote_call_current_pid();
+    uint64_t gen = remote_call_current_process_generation();
+    if (pid > 0 && gen) {
+        pthread_mutex_lock(&gMainQCacheLock);
+        for (int i = 0; i < 8; i++) {
+            if (gMainQCache[i].addr && gMainQCache[i].pid == pid && gMainQCache[i].gen == gen) {
+                uint64_t hit = gMainQCache[i].addr;
+                pthread_mutex_unlock(&gMainQCacheLock);
+                return hit;
+            }
+        }
+        pthread_mutex_unlock(&gMainQCacheLock);
+    }
+    uint64_t addr = 0;
+    uint64_t name = r_alloc_str("_dispatch_main_q");
+    if (name) {
+        addr = r_call_stable(R_TIMEOUT, "dlsym", (uint64_t)-2, name, 0, 0, 0, 0, 0, 0);
+        r_free(name);
+    }
+    if (!addr) addr = (uint64_t)dispatch_get_main_queue();
+    if (addr && pid > 0 && gen) {
+        pthread_mutex_lock(&gMainQCacheLock);
+        gMainQCache[gMainQCacheNext].pid = pid;
+        gMainQCache[gMainQCacheNext].gen = gen;
+        gMainQCache[gMainQCacheNext].addr = addr;
+        gMainQCacheNext = (gMainQCacheNext + 1) % 8;
+        pthread_mutex_unlock(&gMainQCacheLock);
+    }
+    return addr;
+}
+
 static bool r_invoke_invocation_on_main_sync(uint64_t inv)
 {
     if (!r_is_objc_ptr(inv)) { t_r_last_ok = false; return false; }
-    // dispatch_get_main_queue() is a macro around &_dispatch_main_q; there is
-    // no dlsym-able dispatch_get_main_queue symbol. The queue address from
-    // lara's shared-cache libdispatch is the same virtual address in
-    // SpringBoard.
-    uint64_t mainQ = (uint64_t)dispatch_get_main_queue();
+    uint64_t mainQ = r_target_main_queue();
     if (!mainQ) { t_r_last_ok = false; return false; }
     uint64_t invCls = r_class("NSInvocation");
     uint64_t invokeSel = r_sel("invoke");
@@ -991,7 +1102,7 @@ static void r_release_on_main_async(uint64_t obj)
     uint64_t relSel = r_sel("release");
     uint64_t relImp = r_imp_for_class_sel(cls, relSel);
     if (!relImp) return;
-    uint64_t mainQ = (uint64_t)dispatch_get_main_queue();
+    uint64_t mainQ = r_target_main_queue();
     if (!mainQ) return;
     r_dlsym_call(R_TIMEOUT, "dispatch_sync_f",
                  mainQ, obj, relImp, 0, 0, 0, 0, 0);
@@ -999,33 +1110,62 @@ static void r_release_on_main_async(uint64_t obj)
 
 static void r_inv_keep(int pid, uint64_t gen, uint64_t obj)
 {
-    if (gInvKeepPid != pid || gInvKeepGen != gen) {   // new process: the old entries died with it
-        memset(gInvKeep, 0, sizeof(gInvKeep));
-        gInvKeepNext = 0;
-        gInvKeepPid = pid;
-        gInvKeepGen = gen;
+    RInvKeepRing *ring = NULL;
+    int emptySlot = -1;
+    for (int i = 0; i < R_INV_KEEP_SESSIONS; i++) {
+        RInvKeepRing *r = &gInvKeepRings[i];
+        if (r->pid == pid && r->gen == gen) { ring = r; break; }
+        if (r->pid == 0 && emptySlot < 0) emptySlot = i;
+    }
+    if (!ring) {
+        // Never touch another live session's ring: a release would run in the
+        // wrong process. Reuse an empty slot; if all are occupied, drop the
+        // oldest ring's tracked retains (small leak, safe).
+        if (emptySlot < 0) emptySlot = 0;
+        ring = &gInvKeepRings[emptySlot];
+        memset(ring, 0, sizeof(*ring));
+        ring->pid = pid;
+        ring->gen = gen;
     }
     r_msg(obj, r_sel("retain"), 0, 0, 0, 0);
-    uint64_t old = gInvKeep[gInvKeepNext];
-    gInvKeep[gInvKeepNext] = obj;
-    gInvKeepNext = (gInvKeepNext + 1) % R_INV_KEEP_CAP;
-    r_release_on_main_async(old);
+    uint64_t old = ring->objs[ring->next];
+    ring->objs[ring->next] = obj;
+    ring->next = (ring->next + 1) % R_INV_KEEP_CAP;
+    if (old) r_release_on_main_async(old);
 }
 
 static RemoteInvocationEntry *r_inv_entry(int pid, uint64_t gen, uint64_t obj, uint64_t cls, uint64_t sel)
 {
-    RemoteInvocationEntry *victim = &gInvCache[0];
+    RemoteInvocationEntry *victim = NULL;
     for (int i = 0; i < R_INV_CACHE_CAP; i++) {
         RemoteInvocationEntry *e = &gInvCache[i];
         if (e->pid == pid && e->gen == gen && e->cls == cls && e->sel == sel) {
             e->lastUse = ++gInvClock;
             return e;
         }
-        if (e->pid == 0) { victim = e; break; }
-        if (e->lastUse < victim->lastUse) victim = e;
     }
-    // Evict (an invocation from a dead process is just dropped).
-    if (victim->pid == pid && victim->gen == gen && victim->inv) r_release_on_main_async(victim->inv);
+    // Evict only an entry from the SAME process incarnation, so releasing its
+    // invocation happens through the right session. Empty slots come next.
+    for (int i = 0; i < R_INV_CACHE_CAP; i++) {
+        RemoteInvocationEntry *e = &gInvCache[i];
+        if (e->pid == pid && e->gen == gen) {
+            if (!victim || e->lastUse < victim->lastUse) victim = e;
+        }
+    }
+    if (!victim) {
+        for (int i = 0; i < R_INV_CACHE_CAP; i++) {
+            if (gInvCache[i].pid == 0) { victim = &gInvCache[i]; break; }
+        }
+    }
+    if (!victim) {
+        // Cache full of other live sessions: fall back to the slow path
+        // instead of evicting an invocation owned by another process.
+        memset(&gInvNoEntry, 0, sizeof(gInvNoEntry));
+        return &gInvNoEntry;
+    }
+    if (victim->pid == pid && victim->gen == gen && victim->inv) {
+        r_release_on_main_async(victim->inv);
+    }
     memset(victim, 0, sizeof(*victim));
 
     uint64_t inv = 0, numUserArgs = 0, retLen = 0;
@@ -2254,5 +2394,147 @@ int ch_jinsb_is_available(void) {
     jr_pool_pop(pool);
     ch_remote_end_operation();
     return ok ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// App-targeted jinsb engines. The same resident.js engine is started inside
+// the target app through a separate RemoteCall; the helpers below bind that
+// session to the calling thread for the duration of each call.
+// ---------------------------------------------------------------------------
+int ch_jinsb_prepare_on(RemoteCall *proc) {
+    if (!proc || proc.isBroken) return -1;
+    if (!ch_remote_push_thread_session(proc)) return -1;
+    int rc = ch_jinsb_prepare();
+    ch_remote_pop_thread_session();
+    return rc;
+}
+int ch_jinsb_start_on(RemoteCall *proc, NSString *identifier, NSString *prefsJSON,
+                      NSString *script, NSString **outResult) {
+    if (!proc || proc.isBroken) return -1;
+    if (!ch_remote_push_thread_session(proc)) return -1;
+    int rc = ch_jinsb_start(identifier, prefsJSON, script, outResult);
+    ch_remote_pop_thread_session();
+    return rc;
+}
+int ch_jinsb_stop_on(RemoteCall *proc, NSString *identifier) {
+    if (!proc || proc.isBroken || !identifier.length) return -1;
+    if (!ch_remote_push_thread_session(proc)) return -1;
+    int rc = ch_jinsb_stop(identifier);
+    ch_remote_pop_thread_session();
+    return rc;
+}
+int ch_jinsb_setPrefs_on(RemoteCall *proc, NSString *identifier, NSString *prefsJSON) {
+    if (!proc || proc.isBroken || !identifier.length) return -1;
+    if (!ch_remote_push_thread_session(proc)) return -1;
+    int rc = ch_jinsb_setPrefs(identifier, prefsJSON);
+    ch_remote_pop_thread_session();
+    return rc;
+}
+NSString *ch_jinsb_pollLog_on(RemoteCall *proc) {
+    if (!proc || proc.isBroken) return nil;
+    if (!ch_remote_push_thread_session(proc)) return nil;
+    NSString *r = ch_jinsb_pollLog();
+    ch_remote_pop_thread_session();
+    return r;
+}
+
+// Ask SpringBoard (LSApplicationProxy) for an installed app's executable.
+// The target process is looked up by that name through proc_find_by_name().
+bool ch_app_executable(const char *bundle, char *out, size_t outLen) {
+    if (!bundle || !bundle[0] || !out || outLen < 2) return false;
+    out[0] = '\0';
+    if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return false;
+    if (!ch_remote_begin_operation()) return false;
+    bool found = false;
+    uint32_t oldSettle = r_settle_us(0);
+    uint64_t pool = jr_pool_push();
+    uint64_t bid = r_nsstr_retained(bundle);
+    uint64_t cls = bid ? r_class("LSApplicationProxy") : 0;
+    if (bid && cls) {
+        uint64_t proxy = r_msg2_main(cls, "applicationProxyForIdentifier:", bid, 0, 0, 0);
+        if (r_is_objc_ptr(proxy)) {
+            (void)r_msg2_main(proxy, "retain", 0, 0, 0, 0);
+            uint64_t exe = r_msg2_main(proxy, "bundleExecutable", 0, 0, 0, 0);
+            if (r_is_objc_ptr(exe)) found = r_read_nsstring(exe, out, outLen);
+            (void)r_msg2_main(proxy, "release", 0, 0, 0, 0);
+        }
+    }
+    if (bid) (void)r_msg2_main(bid, "release", 0, 0, 0, 0);
+    jr_pool_pop(pool);
+    r_settle_us(oldSettle);
+    ch_remote_end_operation();
+    if (!found) out[0] = '\0';
+    ch_logf("[appinject] lookup %s -> %s (found=%d)\n", bundle, found ? out : "?", found ? 1 : 0);
+    return found;
+}
+
+// Exact pid of an app, asked from SpringBoard. Duplicate executable names
+// (Telegram clones, etc.) make proc_find_by_name ambiguous; PID is not.
+pid_t ch_app_pid(const char *bundle) {
+    if (!bundle || !bundle[0]) return 0;
+    if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return 0;
+    if (!ch_remote_begin_operation()) return 0;
+    pid_t result = 0;
+    uint32_t oldSettle = r_settle_us(0);
+    uint64_t pool = jr_pool_push();
+    uint64_t bid = r_nsstr_retained(bundle);
+    uint64_t ctrlCls = bid ? r_class("SBApplicationController") : 0;
+    uint64_t ctrl = ctrlCls ? r_msg2_main(ctrlCls, "sharedInstance", 0, 0, 0, 0) : 0;
+    uint64_t app = (r_is_objc_ptr(ctrl) && bid)
+        ? r_msg2_main(ctrl, "applicationWithBundleIdentifier:", bid, 0, 0, 0) : 0;
+    if (r_is_objc_ptr(app)) {
+        (void)r_msg2_main(app, "retain", 0, 0, 0, 0);
+        uint64_t st = r_msg2_main(app, "processState", 0, 0, 0, 0);
+        if (r_is_objc_ptr(st)) {
+            (void)r_msg2_main(st, "retain", 0, 0, 0, 0);
+            uint64_t p = r_msg2_main(st, "pid", 0, 0, 0, 0);
+            if (r_last_main_ok() && p > 0 && p < 1000000) result = (pid_t)p;
+            (void)r_msg2_main(st, "release", 0, 0, 0, 0);
+        }
+        (void)r_msg2_main(app, "release", 0, 0, 0, 0);
+    }
+    if (bid) (void)r_msg2_main(bid, "release", 0, 0, 0, 0);
+    jr_pool_pop(pool);
+    r_settle_us(oldSettle);
+    ch_remote_end_operation();
+    return result;
+}
+
+// Launch an app from SpringBoard. foreground=true passes suspended=NO (the app
+// comes to the front and backgrounds lara; callers hold the background hold).
+bool ch_app_launch(const char *bundle, bool foreground) {
+    if (!bundle || !bundle[0]) return false;
+    if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return false;
+    if (!ch_remote_begin_operation()) return false;
+    bool ok = false;
+    uint32_t oldSettle = r_settle_us(0);
+    uint64_t pool = jr_pool_push();
+    uint64_t bid = r_nsstr_retained(bundle);
+    if (bid) {
+        uint64_t appCls = r_class("UIApplication");
+        uint64_t app = appCls ? r_msg2_main(appCls, "sharedApplication", 0, 0, 0, 0) : 0;
+        if (r_is_objc_ptr(app)) {
+            uint64_t r = r_msg2_main(app, "launchApplicationWithIdentifier:suspended:",
+                                     bid, foreground ? 0 : 1, 0, 0);
+            ok = r_last_main_ok();
+            ch_logf("[appinject] launch %s via UIApplication: completed=%d ret=0x%llx\n",
+                    bundle, ok ? 1 : 0, (unsigned long long)r);
+        }
+        if (!ok) {
+            uint64_t launchFn = jr_target_dlsym("SBSLaunchApplicationWithIdentifier");
+            uint64_t r2 = launchFn
+                ? ch_r_call_addr(R_TIMEOUT, launchFn, "SBSLaunchApplicationWithIdentifier",
+                                 bid, foreground ? 0 : 1, 0, 0, 0, 0, 0, 0)
+                : 0;
+            ok = launchFn && r_last_call_ok();
+            ch_logf("[appinject] launch %s via target SBSLaunchApplicationWithIdentifier: completed=%d ret=0x%llx\n",
+                    bundle, ok ? 1 : 0, (unsigned long long)r2);
+        }
+        (void)r_msg2_main(bid, "release", 0, 0, 0, 0);
+    }
+    jr_pool_pop(pool);
+    r_settle_us(oldSettle);
+    ch_remote_end_operation();
+    return ok;
 }
 

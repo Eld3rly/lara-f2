@@ -28,7 +28,10 @@ struct RepoTweakEntry: Identifiable, Hashable {
     var prefs: [JSTweakParam]
     var inlineScript: String?
     var jinsbPackage: Bool
+    // jinsb package "app": run the script inside this bundle id instead of SpringBoard.
+    var targetApp: String?
 
+    var isAppTargeted: Bool { (targetApp?.isEmpty == false) }
     var displaySymbol: String { (symbol?.isEmpty == false) ? symbol! : "shippingbox.and.arrow.down.fill" }
 
     init(id: String, name: String, description: String, version: String,
@@ -36,7 +39,7 @@ struct RepoTweakEntry: Identifiable, Hashable {
          minIOS: String?, maxIOS: String?, compatibilityNote: String?,
          unsupportedMessage: String?,
          prefs: [JSTweakParam] = [], inlineScript: String? = nil,
-         jinsbPackage: Bool = false) {
+         jinsbPackage: Bool = false, targetApp: String? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -51,6 +54,7 @@ struct RepoTweakEntry: Identifiable, Hashable {
         self.prefs = prefs
         self.inlineScript = inlineScript
         self.jinsbPackage = jinsbPackage
+        self.targetApp = targetApp
     }
 }
 
@@ -90,6 +94,8 @@ final class RepoTweaksStore: ObservableObject {
     @Published var statusMessage: String?
     @Published var runningKeys: Set<String> = []
     @Published var revision = 0
+    // Per-tweak status for app-targeted injection ("Injecting into ...", errors).
+    @Published var appStatus: [String: String] = [:]
 
     private var engines: [String: JSTweakEngine] = [:]
     private var jsHoldKeys: Set<String> = []
@@ -167,6 +173,19 @@ final class RepoTweaksStore: ObservableObject {
         for t in tweaksRaw {
             guard let id = t["id"] as? String, let name = t["name"] as? String,
                   let scriptURL = t["scriptURL"] as? String else { continue }
+            var unsupported = t["unsupportedMessage"] as? String
+            var targetApp = t["targetApp"] as? String
+            // Migrate caches written by build 195, which marked app packages
+            // unsupported instead of storing their bundle id.
+            if (targetApp?.isEmpty ?? true), let msg = unsupported,
+               msg.hasPrefix("Runs inside "),
+               let sep = msg.range(of: "; app-targeted injection is not supported yet.") {
+                let app = String(msg[msg.index(msg.startIndex, offsetBy: "Runs inside ".count)..<sep.lowerBound])
+                if !app.isEmpty {
+                    targetApp = app
+                    unsupported = nil
+                }
+            }
             tweaks.append(RepoTweakEntry(
                 id: id,
                 name: name,
@@ -178,10 +197,11 @@ final class RepoTweaksStore: ObservableObject {
                 minIOS: t["minIOS"] as? String,
                 maxIOS: t["maxIOS"] as? String,
                 compatibilityNote: t["compatibilityNote"] as? String,
-                unsupportedMessage: t["unsupportedMessage"] as? String,
+                unsupportedMessage: unsupported,
                 prefs: JSTweakParams.deserialize(t["prefs"]),
                 inlineScript: t["inlineScript"] as? String,
-                jinsbPackage: (t["jinsbPackage"] as? Bool) ?? false
+                jinsbPackage: (t["jinsbPackage"] as? Bool) ?? false,
+                targetApp: targetApp
             ))
         }
         return RepoSource(url: url, repoName: repoName, author: author, tweaks: tweaks)
@@ -210,6 +230,7 @@ final class RepoTweaksStore: ObservableObject {
                 if !t.prefs.isEmpty { dict["prefs"] = JSTweakParams.serialize(t.prefs) }
                 if let v = t.inlineScript { dict["inlineScript"] = v }
                 if t.jinsbPackage { dict["jinsbPackage"] = true }
+                if let v = t.targetApp, !v.isEmpty { dict["targetApp"] = v }
                 tweaks.append(dict)
             }
             caches[source.url] = ["repoName": source.repoName, "author": source.author, "tweaks": tweaks]
@@ -334,6 +355,7 @@ final class RepoTweaksStore: ObservableObject {
                                     tweak.scriptURL = resolvedURL
                                     tweak.inlineScript = nil
                                     if !parsed.prefs.isEmpty { tweak.prefs = parsed.prefs }
+                                    if let app = parsed.app, !app.isEmpty { tweak.targetApp = app }
                                     scriptOut = parsed.script
                                     bytes = parsed.script.utf8.count
                                 } else {
@@ -533,6 +555,7 @@ final class RepoTweaksStore: ObservableObject {
             if !maxIOS.isEmpty && Self.compareIOSVersion(currentIOSVersion(), maxIOS) == .orderedDescending {
                 unsupported = "Only for iOS \(maxIOS) and below."
             }
+            let targetApp = stringOrEmpty(t["app"])
             tweaks.append(RepoTweakEntry(
                 id: id,
                 name: name,
@@ -544,7 +567,8 @@ final class RepoTweaksStore: ObservableObject {
                 minIOS: minIOS.isEmpty ? nil : minIOS,
                 maxIOS: maxIOS.isEmpty ? nil : maxIOS,
                 compatibilityNote: note.isEmpty ? nil : note,
-                unsupportedMessage: unsupported.isEmpty ? nil : unsupported
+                unsupportedMessage: unsupported.isEmpty ? nil : unsupported,
+                targetApp: targetApp.isEmpty ? nil : targetApp
             ))
         }
         guard !tweaks.isEmpty else { return nil }
@@ -629,9 +653,6 @@ final class RepoTweaksStore: ObservableObject {
             var unsupported: String? = nil
             let onlyNote = Self.jinsbOnlyNote(only, unsupported: &unsupported)
             let targetApp = stringOrEmpty(t["app"])
-            if !targetApp.isEmpty {
-                unsupported = "Runs inside \(targetApp); app-targeted injection is not supported yet."
-            }
             tweaks.append(RepoTweakEntry(
                 id: id,
                 name: name,
@@ -646,7 +667,8 @@ final class RepoTweaksStore: ObservableObject {
                 unsupportedMessage: unsupported,
                 prefs: prefs,
                 inlineScript: inlineScript,
-                jinsbPackage: jinsbPackage
+                jinsbPackage: jinsbPackage,
+                targetApp: targetApp.isEmpty ? nil : targetApp
             ))
         }
         guard !tweaks.isEmpty else { return nil }
@@ -679,6 +701,7 @@ final class RepoTweaksStore: ObservableObject {
             let only = stringOrEmpty(t["only"])
             var unsupported: String? = nil
             let onlyNote = Self.jinsbOnlyNote(only, unsupported: &unsupported)
+            let targetApp = stringOrEmpty(t["app"])
             tweaks.append(RepoTweakEntry(
                 id: id,
                 name: name,
@@ -693,7 +716,8 @@ final class RepoTweaksStore: ObservableObject {
                 unsupportedMessage: unsupported,
                 prefs: prefs,
                 inlineScript: nil,
-                jinsbPackage: false
+                jinsbPackage: false,
+                targetApp: targetApp.isEmpty ? nil : targetApp
             ))
         }
         guard !tweaks.isEmpty else { return nil }
@@ -701,11 +725,12 @@ final class RepoTweaksStore: ObservableObject {
                           author: author, tweaks: tweaks)
     }
 
-    static func parseJinsbPackage(_ text: String) -> (script: String, prefs: [JSTweakParam])? {
+    static func parseJinsbPackage(_ text: String) -> (script: String, prefs: [JSTweakParam], app: String?)? {
         guard let data = text.data(using: .utf8),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let script = dict["script"] as? String, !script.isEmpty else { return nil }
-        return (script, JSTweakParams.fromJinsbPrefs(dict["prefs"]))
+        let app = stringOrEmpty(dict["app"])
+        return (script, JSTweakParams.fromJinsbPrefs(dict["prefs"]), app.isEmpty ? nil : app)
     }
 
     static func resolveJinsbScriptURL(sourceURL: String, relativePath: String) -> String {
@@ -811,6 +836,16 @@ final class RepoTweaksStore: ObservableObject {
     func setValues(_ values: [String: String], url: String, tweakID: String) {
         UserDefaults.standard.set(values, forKey: Self.valuesKey(url: url, tweakID: tweakID))
         let key = Self.storageKey(url: url, tweakID: tweakID)
+        if let (_, tweak) = tweak(url: url, tweakID: tweakID), tweak.isAppTargeted {
+            let app = tweak.targetApp ?? "app"
+            DispatchQueue.main.async {
+                if self.runningKeys.contains(key) {
+                    self.appStatus[key] = "Settings saved. Still running in \(app) until the app closes; tap Restart to apply."
+                    self.revision &+= 1
+                }
+            }
+            return
+        }
         if residentKeys.contains(key), let (_, tweak) = tweak(url: url, tweakID: tweakID) {
             let ident = residentIdentifier(url: url, tweakID: tweakID)
             let prefs = residentPrefsJSON(url: url, tweak: tweak, values: values)
@@ -993,8 +1028,147 @@ final class RepoTweaksStore: ObservableObject {
         }
     }
 
+    private func startAppTargetEngine(url: String, tweak: RepoTweakEntry, app: String,
+                                      script: String, values: [String: String]) {
+        let key = Self.storageKey(url: url, tweakID: tweak.id)
+        let ident = residentIdentifier(url: url, tweakID: tweak.id)
+        let prefs = residentPrefsJSON(url: url, tweak: tweak, values: values)
+        DispatchQueue.main.async {
+            self.appStatus[key] = "Preparing \(app)…"
+            self.runningKeys.remove(key)
+            self.revision &+= 1
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let mgr = laramgr.shared
+            guard mgr.dsready, mgr.rcready, mgr.sbProc != nil,
+                  !mgr.lifecycleTeardownInFlight else {
+                self.finishAppInjection(key: key, app: app, ok: false,
+                                        message: "RemoteCall is not ready", mgr: mgr,
+                                        holdAcquired: false, startedKA: false, bgTask: .invalid)
+                return
+            }
+            var exeBuf = [CChar](repeating: 0, count: 256)
+            let foundExe = app.withCString { bundle in
+                exeBuf.withUnsafeMutableBufferPointer { buf in
+                    ch_app_executable(bundle, buf.baseAddress, buf.count)
+                }
+            }
+            guard foundExe else {
+                self.finishAppInjection(key: key, app: app, ok: false,
+                                        message: "app \(app) is not installed or has no executable", mgr: mgr,
+                                        holdAcquired: false, startedKA: false, bgTask: .invalid)
+                return
+            }
+            let exe = String(cString: exeBuf)
+            cyLog("AppInject: launching \(app) (\(exe))…")
+            var startedKA = false
+            var bgTask = UIBackgroundTaskIdentifier.invalid
+            DispatchQueue.main.sync {
+                mgr.beginJitBackgroundHold()
+                if !kaenabled {
+                    toggleka()
+                    startedKA = kaenabled
+                }
+                bgTask = UIApplication.shared.beginBackgroundTask(withName: "app-inject") {}
+                self.appStatus[key] = "Injecting into \(app)…"
+                self.revision &+= 1
+            }
+            let launched = app.withCString { ch_app_launch($0, true) }
+            cyLog("AppInject: launch \(app) requested (completed=\(launched ? 1 : 0)), waiting for \(exe)…")
+
+            var targetPid: pid_t = 0
+            for _ in 0..<60 {
+                let p = app.withCString { ch_app_pid($0) }
+                if p > 0 {
+                    targetPid = p
+                    break
+                }
+                usleep(200000)
+            }
+            guard targetPid > 0 else {
+                self.finishAppInjection(key: key, app: app, ok: false,
+                                        message: "\(exe) did not start", mgr: mgr,
+                                        holdAcquired: true, startedKA: startedKA, bgTask: bgTask)
+                return
+            }
+            // Let the launched app reach its main run loop before the
+            // synthetic worker parks one of its threads.
+            usleep(800000)
+            cyLog("AppInject: \(exe) pid=\(targetPid), attaching RemoteCall…")
+
+            var ok = false
+            var message = ""
+            autoreleasepool {
+                if let proc = RemoteCall(process: exe, pid: targetPid, useMigFilterBypass: false) {
+                    cyLog("AppInject: attached to \(exe) pid=\(proc.pid), preparing resident engine…")
+                    let prep = ch_jinsb_prepare_on(proc)
+                    if prep == 0 {
+                        var result: NSString?
+                        let rc = ch_jinsb_start_on(proc, ident, prefs, script, &result)
+                        if rc == 0 {
+                            if let log = ch_jinsb_pollLog_on(proc), !log.isEmpty {
+                                for line in log.components(separatedBy: "\n") where !line.isEmpty {
+                                    cyLog("(app js) \(line)")
+                                }
+                            }
+                            let resText = result.map { String($0) } ?? ""
+                            let verb = (resText == "here already") ? "already injected into" : "injected into"
+                            ok = true
+                            message = "\(verb) \(app)"
+                        } else {
+                            message = "resident start failed: \(result ?? "unknown")"
+                        }
+                    } else {
+                        message = "resident prepare failed (rc=\(prep))"
+                    }
+                    proc.destroy()
+                } else {
+                    message = "RemoteCall init failed: \(RemoteCall.lastInitError() ?? "unknown")"
+                }
+            }
+            self.finishAppInjection(key: key, app: app, ok: ok, message: message,
+                                    mgr: mgr, holdAcquired: true, startedKA: startedKA, bgTask: bgTask)
+        }
+    }
+
+    private func finishAppInjection(key: String, app: String, ok: Bool, message: String,
+                                    mgr: laramgr, holdAcquired: Bool, startedKA: Bool,
+                                    bgTask: UIBackgroundTaskIdentifier) {
+        DispatchQueue.main.async { [weak self] in
+            if let self {
+                if ok {
+                    self.runningKeys.insert(key)
+                    self.appStatus[key] = "Injected into \(app)"
+                    cyLog("AppInject: \(message)")
+                } else {
+                    self.runningKeys.remove(key)
+                    self.appStatus[key] = "Failed: \(message)"
+                    cyLog("AppInject: failed for \(app): \(message)")
+                }
+                self.revision &+= 1
+            }
+            // Keep the background task/audio alive until the skipped
+            // SpringBoard teardown has actually drained and destroyed its
+            // RemoteCall; otherwise iOS could suspend lara mid-cleanup.
+            let endHoldAndKeepAlive = {
+                if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask) }
+                if startedKA && kaenabled { toggleka() }
+            }
+            if holdAcquired {
+                mgr.releaseJitBackgroundHold(completion: endHoldAndKeepAlive)
+            } else {
+                endHoldAndKeepAlive()
+            }
+        }
+    }
+
     private func startEngine(url: String, tweak: RepoTweakEntry, script: String, values: [String: String]) {
         let key = Self.storageKey(url: url, tweakID: tweak.id)
+        if let app = tweak.targetApp, !app.isEmpty {
+            startAppTargetEngine(url: url, tweak: tweak, app: app, script: script, values: values)
+            return
+        }
         if startResidentEngine(url: url, tweak: tweak, script: script, values: values) {
             return
         }
@@ -1132,6 +1306,7 @@ final class RepoTweaksStore: ObservableObject {
                 self.engines.removeValue(forKey: key)
             }
             self.runningKeys.remove(key)
+            self.appStatus.removeValue(forKey: key)
             if self.residentKeys.remove(key) != nil {
                 self.stopResidentLogPollIfIdle()
             }
@@ -1148,6 +1323,7 @@ final class RepoTweaksStore: ObservableObject {
             for (_, engine) in self.engines { engine.stop() }
             self.engines.removeAll()
             self.runningKeys.removeAll()
+            self.appStatus.removeAll()
             if !self.residentKeys.isEmpty {
                 let ids = self.residentKeys.map { self.residentIdentifierFromStorageKey($0) }
                 self.residentKeys.removeAll()
@@ -1175,6 +1351,7 @@ final class RepoTweaksStore: ObservableObject {
             for (_, engine) in self.engines { engine.stop() }
             self.engines.removeAll()
             self.runningKeys.removeAll()
+            self.appStatus.removeAll()
             if !self.residentKeys.isEmpty {
                 let ids = self.residentKeys.map { self.residentIdentifierFromStorageKey($0) }
                 self.residentKeys.removeAll()
@@ -1227,6 +1404,10 @@ final class RepoTweaksStore: ObservableObject {
                       let script = cachedScript(url: source.url, tweakID: tweak.id),
                       !Self.scriptRequiresNativeBridge(script) else {
                     cyLog("RepoTweaks: skipping \(tweak.name) (unsupported, script missing or out of date)")
+                    continue
+                }
+                if tweak.isAppTargeted {
+                    cyLog("RepoTweaks: skipping \(tweak.name) (app-targeted: enable it or tap Restart to inject into \(tweak.targetApp ?? "app"))")
                     continue
                 }
                 let params = self.params(url: source.url, tweakID: tweak.id)

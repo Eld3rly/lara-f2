@@ -732,9 +732,9 @@ final class laramgr: ObservableObject {
         jitBackgroundHold = true
     }
 
-    func releaseJitBackgroundHold() {
+    func releaseJitBackgroundHold(completion: (() -> Void)? = nil) {
         jitBackgroundHold = false
-        finishBackgroundHoldIfNeeded()
+        finishBackgroundHoldIfNeeded(completion: completion)
     }
 
     // Local (lara-side) JS fallback must not keep RemoteCall/carrier alive in
@@ -752,17 +752,26 @@ final class laramgr: ObservableObject {
         if jsHoldCount > 0 { jsHoldCount -= 1 }
     }
 
-    private func finishBackgroundHoldIfNeeded() {
-        guard !axonLiteBackgroundHold, !stageStripBackgroundHold, !jitBackgroundHold, !jsTweakBackgroundHold else { return }
-        guard axonLiteHoldSkipped || stageStripHoldSkipped || jitHoldSkipped || jsHoldSkipped else { return }
+    private func finishBackgroundHoldIfNeeded(completion: (() -> Void)? = nil) {
+        guard !axonLiteBackgroundHold, !stageStripBackgroundHold, !jitBackgroundHold, !jsTweakBackgroundHold else {
+            completion?()
+            return
+        }
+        guard axonLiteHoldSkipped || stageStripHoldSkipped || jitHoldSkipped || jsHoldSkipped else {
+            completion?()
+            return
+        }
         guard appInBackground, !sceneIsActive,
-              !backgroundSuspendInFlight, !lifecycleTeardownInFlight else { return }
+              !backgroundSuspendInFlight, !lifecycleTeardownInFlight else {
+            completion?()
+            return
+        }
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
         jitHoldSkipped = false
         jsHoldSkipped = false
         appInBackground = false
-        suspendForBackground {}
+        suspendForBackground { completion?() }
     }
 
     private func resumeAfterBackground(attempt: Int = 0) {

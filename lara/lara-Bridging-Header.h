@@ -54,6 +54,16 @@ int ch_jinsb_setActive(NSString *identifier, BOOL active);
 NSString * _Nullable ch_jinsb_pollLog(void);
 NSString * _Nullable ch_jinsb_evaluate(NSString *code);
 int ch_jinsb_is_available(void);
+
+// App-targeted jinsb engines: bind a separate RemoteCall to the calling thread.
+int ch_jinsb_prepare_on(RemoteCall * _Nonnull proc);
+int ch_jinsb_start_on(RemoteCall * _Nonnull proc, NSString *identifier, NSString *prefsJSON, NSString *script, NSString * _Nullable * _Nullable outResult);
+int ch_jinsb_stop_on(RemoteCall * _Nonnull proc, NSString *identifier);
+int ch_jinsb_setPrefs_on(RemoteCall * _Nonnull proc, NSString *identifier, NSString *prefsJSON);
+NSString * _Nullable ch_jinsb_pollLog_on(RemoteCall * _Nonnull proc);
+bool ch_app_executable(const char *bundle, char *out, size_t outLen);
+pid_t ch_app_pid(const char *bundle);
+bool ch_app_launch(const char *bundle, bool foreground);
 void ch_remote_end_operation(void);
 void ch_remote_begin_drain(void);
 void ch_remote_wait_drain(void);

@@ -143,7 +143,7 @@ struct RepoTweakRow: View {
                 HStack(spacing: 6) {
                     Text("v\(tweak.version.isEmpty ? "1.0" : tweak.version)")
                     if installed {
-                        Text(running ? "• Running" : "• Installed")
+                        Text(running ? (tweak.isAppTargeted ? "• Injected" : "• Running") : "• Installed")
                             .foregroundColor(running ? .green : .secondary)
                     }
                 }
@@ -198,6 +198,9 @@ struct RepoTweakDetailView: View {
                     if let note = store.compatibilityNote(tweak) {
                         LabeledContent("Compatibility", value: note)
                     }
+                    if let app = tweak.targetApp, !app.isEmpty {
+                        LabeledContent("Target App", value: app)
+                    }
                     if let unsupported = tweak.unsupportedMessage, !unsupported.isEmpty {
                         Text(unsupported)
                             .font(.caption)
@@ -212,6 +215,11 @@ struct RepoTweakDetailView: View {
                         Text(L(status))
                             .font(.caption)
                             .foregroundColor(.secondary)
+                    }
+                    if let appStatus = store.appStatus[key], !appStatus.isEmpty {
+                        Text(L(appStatus))
+                            .font(.caption)
+                            .foregroundColor(appStatus.hasPrefix("Failed") ? .orange : .secondary)
                     }
                 } header: {
                     HeaderLabel(text: "Package", icon: "shippingbox")
@@ -249,7 +257,7 @@ struct RepoTweakDetailView: View {
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Enabled")
-                            Text(L(running ? "Running" : (installed ? (mgr.rcready ? "Enabled" : "Enabled · waiting for RemoteCall") : "Disabled")))
+                            Text(L(running ? (tweak.isAppTargeted ? "Injected into \(tweak.targetApp ?? "app")" : "Running") : (installed ? (mgr.rcready ? (tweak.isAppTargeted ? "Enabled · tap Restart to inject" : "Enabled") : "Enabled · waiting for RemoteCall") : "Disabled")))
                                 .font(.caption)
                                 .foregroundColor(running ? .green : .secondary)
                         }
@@ -277,10 +285,14 @@ struct RepoTweakDetailView: View {
                             store.setValues(values, url: url, tweakID: tweakID)
                             store.installTweak(url: url, tweak: tweak) { ok in
                                 working = false
-                                status = ok ? (update ? "Updated and restarted." : "Restarted.") : "Failed to restart. Check the log."
+                                if ok, let app = tweak.targetApp, !app.isEmpty {
+                                    status = update ? "Updated. Injecting into \(app)…" : "Injecting into \(app)…"
+                                } else {
+                                    status = ok ? (update ? "Updated and restarted." : "Restarted.") : "Failed to restart. Check the log."
+                                }
                             }
                         } label: {
-                            Label(update ? "Update & Restart" : "Restart", systemImage: "arrow.clockwise")
+                            Label(update ? "Update & Restart" : (tweak.isAppTargeted ? "Inject Again" : "Restart"), systemImage: "arrow.clockwise")
                         }
                         .disabled(working || !mgr.rcready || !store.sourcesEnabled || tweak.unsupportedMessage != nil)
 
@@ -290,6 +302,8 @@ struct RepoTweakDetailView: View {
                 } footer: {
                     if !mgr.rcready {
                         Text("JavaScript tweaks need an open SpringBoard RemoteCall session.")
+                    } else if let app = tweak.targetApp, !app.isEmpty {
+                        Text("Runs inside \(app). Enabling or tapping Inject Again opens that app and injects the script; it ends when the app is closed.")
                     }
                 }.laraCardRow()
             } else {
@@ -319,7 +333,11 @@ struct RepoTweakDetailView: View {
             store.setValues(values, url: url, tweakID: tweakID)
             store.installTweak(url: url, tweak: tweak) { ok in
                 working = false
-                status = ok ? "Enabled and running." : "Failed to run. Check the log."
+                if ok, let app = tweak.targetApp, !app.isEmpty {
+                    status = "Enabled. Injecting into \(app)…"
+                } else {
+                    status = ok ? "Enabled and running." : "Failed to run. Check the log."
+                }
             }
         } else {
             working = true
