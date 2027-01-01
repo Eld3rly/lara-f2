@@ -2049,8 +2049,15 @@ static const char *jr_machine(const char *role, uint64_t router, uint64_t *outCt
     uint64_t vm = jr_m(jr_m(vmCls, "alloc", 0,0,0,0), "init", 0,0,0,0);
     uint64_t ctx = vm ? jr_m(jr_m(ctxCls, "alloc", 0,0,0,0), "initWithVirtualMachine:", vm, 0,0,0) : 0;
     if (!ctx) return "no JavaScript context";
-    uint64_t mem = jr_c("mmap", 0, MEMORY, 3, 0x1002, (uint64_t)-1, 0, 0, 0);
-    if (!mem || (mem & 0xfff)) return "no memory";
+    // NSInvocation does not invoke a method when argument 0 / target is 0,
+    // so an mmap(addr=0, ...) call through invokeUsingIMP silently returns 0.
+    // calloc(1, MEMORY) has a non-zero first argument and yields the same
+    // zero-filled shared memory for the JS ArrayBuffer (kept alive forever).
+    uint64_t mem = jr_c("calloc", 1, MEMORY, 0, 0, 0, 0, 0, 0);
+    if (!mem) {
+        ch_logf("[jinsb] resident %s shared memory allocation failed\n", role);
+        return "no memory";
+    }
     // resident.js reads three pointers from the shared memory:
     //   u64[0] = dlsym, u64[1] = -[NSInvocation invokeUsingIMP:], u64[2] = router JSContext.
     // Without these writes every JS call would jump through address 0 and
