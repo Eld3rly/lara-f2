@@ -167,6 +167,18 @@ final class laramgr: ObservableObject {
     // RemoteCall session underneath enable_jit() and suspended the carrier.
     var jitBackgroundHold = false
     private var jitHoldSkipped = false
+    // RepoTweaks / QuickLoader JS tweaks run in lara and talk to SpringBoard
+    // through RemoteCall. Keep RemoteCall + carrier alive while any JS tweak
+    // is active so leaving lara does not tear the bridge down underneath a
+    // running script/timer/hook. Ref-counted across all active engines.
+    var jsTweakBackgroundHold = false
+    private var jsHoldSkipped = false
+    private var jsHoldCount = 0
+    private var jsHoldStartedKA = false
+
+    var backgroundHoldActive: Bool {
+        axonLiteBackgroundHold || stageStripBackgroundHold || jitBackgroundHold || jsTweakBackgroundHold
+    }
     var wasDsReadyBeforeLifecycle = false
     var wasRcReadyBeforeLifecycle = false
     private var vfsOpSeq = 0
@@ -631,11 +643,12 @@ final class laramgr: ObservableObject {
             completion()
             return
         }
-        if axonLiteBackgroundHold || stageStripBackgroundHold || jitBackgroundHold {
+        if backgroundHoldActive {
             axonLiteHoldSkipped = axonLiteBackgroundHold
             stageStripHoldSkipped = stageStripBackgroundHold
             jitHoldSkipped = jitBackgroundHold
-            print("[lifecycle] suspendForBackground skipped: background hold active (axon=\(axonLiteBackgroundHold) stage=\(stageStripBackgroundHold) jit=\(jitBackgroundHold))")
+            jsHoldSkipped = jsTweakBackgroundHold
+            print("[lifecycle] suspendForBackground skipped: background hold active (axon=\(axonLiteBackgroundHold) stage=\(stageStripBackgroundHold) jit=\(jitBackgroundHold) js=\(jsTweakBackgroundHold))")
             fflush(stdout)
             logmsg("lifecycle background: background hold keeps RemoteCall/carrier alive")
             completion()
@@ -644,6 +657,7 @@ final class laramgr: ObservableObject {
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
         jitHoldSkipped = false
+        jsHoldSkipped = false
         backgroundSuspendInFlight = true
         carrierResumeInFlight = false
         sceneResume.invalidate(suspended: dsready)
@@ -722,14 +736,46 @@ final class laramgr: ObservableObject {
         finishBackgroundHoldIfNeeded()
     }
 
+    func retainJSTweakBackgroundHold() {
+        let work = {
+            self.jsHoldCount += 1
+            if self.jsHoldCount == 1 {
+                self.jsTweakBackgroundHold = true
+                if !kaenabled {
+                    toggleka()
+                    self.jsHoldStartedKA = kaenabled
+                }
+                self.logmsg("(js) background hold active (keepalive=\(self.jsHoldStartedKA ? 1 : 0))")
+            }
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+    }
+
+    func releaseJSTweakBackgroundHold() {
+        let work = {
+            guard self.jsHoldCount > 0 else { return }
+            self.jsHoldCount -= 1
+            guard self.jsHoldCount == 0 else { return }
+            if self.jsTweakBackgroundHold {
+                self.jsTweakBackgroundHold = false
+                if self.jsHoldStartedKA && kaenabled { toggleka() }
+                self.jsHoldStartedKA = false
+                self.logmsg("(js) background hold released")
+                self.finishBackgroundHoldIfNeeded()
+            }
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+    }
+
     private func finishBackgroundHoldIfNeeded() {
-        guard !axonLiteBackgroundHold, !stageStripBackgroundHold, !jitBackgroundHold else { return }
-        guard axonLiteHoldSkipped || stageStripHoldSkipped || jitHoldSkipped else { return }
+        guard !axonLiteBackgroundHold, !stageStripBackgroundHold, !jitBackgroundHold, !jsTweakBackgroundHold else { return }
+        guard axonLiteHoldSkipped || stageStripHoldSkipped || jitHoldSkipped || jsHoldSkipped else { return }
         guard appInBackground, !sceneIsActive,
               !backgroundSuspendInFlight, !lifecycleTeardownInFlight else { return }
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
         jitHoldSkipped = false
+        jsHoldSkipped = false
         appInBackground = false
         suspendForBackground {}
     }
@@ -857,6 +903,7 @@ final class laramgr: ObservableObject {
         axonLiteHoldSkipped = false
         stageStripHoldSkipped = false
         jitHoldSkipped = false
+        jsHoldSkipped = false
         if showrespring {
             showrespring = false
             logmsg("(respring) overlay cleared on foreground")

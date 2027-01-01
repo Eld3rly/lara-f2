@@ -299,7 +299,7 @@ final class JSTweakEngine {
     private func activeRemote() -> (RemoteCall, UInt64)? {
         let mgr = laramgr.shared
         guard mgr.dsready, mgr.rcready, let proc = mgr.sbProc,
-              !mgr.appInBackground,
+              (!mgr.appInBackground || mgr.backgroundHoldActive),
               !mgr.lifecycleTeardownInFlight,
               !mgr.backgroundSuspendInFlight,
               !mgr.sceneTransitioning else { return nil }
@@ -824,7 +824,13 @@ final class JSTweakEngine {
     private func refreshJinsbHooks(gen: UInt64) {
         let hooks = withState { self.jinsbHooks }
         guard !hooks.isEmpty, let ctx = withState({ self.context }) else { return }
-        for hook in hooks where hook.hasLastArgs {
+        for hook in hooks {
+            // Native callers are not swizzled, so hooks only replay when JS
+            // itself invokes the method. layoutSubviews view hooks have no
+            // useful lastArgs; replay them for matching live views so
+            // per-layout scripts (Island Topo) still track shape changes.
+            let viewOnlyHook = (hook.selector == "layoutSubviews")
+            if !hook.hasLastArgs && !viewOnlyHook { continue }
             let cls = hook.className.withCString { ch_r_class($0) }
             guard cls != 0 else { continue }
             var out = [UInt64](repeating: 0, count: 128)
@@ -834,10 +840,11 @@ final class JSTweakEngine {
             }
             cyRemoteLock.unlock()
             guard n > 0 else { continue }
+            let args = hook.hasLastArgs ? hook.lastArgs : []
             for i in 0..<Int(min(n, 128)) {
                 let view = out[i]
                 guard view != 0 else { continue }
-                _ = invokeJinsbHook(hook, target: view, args: hook.lastArgs, ctx: ctx)
+                _ = invokeJinsbHook(hook, target: view, args: args, ctx: ctx)
             }
         }
     }
@@ -980,7 +987,15 @@ final class JSTweakEngine {
         let clsBlock: @convention(block) (JSValue) -> String = { [weak self] nameVal in
             guard let self, self.isActive(gen), self.activeRemote() != nil else { return "0x0" }
             let clsName = nameVal.toString() ?? ""
-            return self.hexString(clsName.withCString { ch_r_class($0) })
+            var cls = clsName.withCString { ch_r_class($0) }
+            // A transient RemoteCall retry/timeout must not make cls() null
+            // and abort the whole script (Island Topo/PixelPet did this).
+            for _ in 0..<2 where cls == 0 {
+                usleep(15000)
+                if self.activeRemote() == nil { break }
+                cls = clsName.withCString { ch_r_class($0) }
+            }
+            return self.hexString(cls)
         }
         install("__cls", clsBlock, in: ctx)
 

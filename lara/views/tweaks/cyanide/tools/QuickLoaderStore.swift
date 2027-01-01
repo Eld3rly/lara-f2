@@ -14,13 +14,15 @@ final class QuickLoaderRuntime: ObservableObject {
     @Published var running = false
     @Published var activeName: String = ""
     let engine = JSTweakEngine(label: "quickloader")
+    private var holdingBackground = false
 
     private init() {}
 
     func run(script: String, name: String, values: [String: String], completion: ((Bool) -> Void)? = nil) {
         let mgr = laramgr.shared
         guard mgr.dsready, mgr.rcready, mgr.sbProc != nil,
-              !mgr.appInBackground, !mgr.lifecycleTeardownInFlight,
+              (!mgr.appInBackground || mgr.backgroundHoldActive),
+              !mgr.lifecycleTeardownInFlight,
               !mgr.backgroundSuspendInFlight, !mgr.sceneTransitioning else {
             cyLog("QuickLoader: RemoteCall is not ready; script not started")
             running = false
@@ -30,9 +32,18 @@ final class QuickLoaderRuntime: ObservableObject {
         let compiled = JSTweakParams.compile(script: script, values: values)
         activeName = name
         running = true
+        if !holdingBackground {
+            holdingBackground = true
+            laramgr.shared.retainJSTweakBackgroundHold()
+        }
         engine.run(script: compiled.code, name: name, values: compiled.values) { [weak self] ok in
             guard let self else { return }
-            self.running = ok && self.engine.hasActiveTimers
+            let active = ok && self.engine.hasActiveTimers
+            self.running = active
+            if !active && self.holdingBackground {
+                self.holdingBackground = false
+                laramgr.shared.releaseJSTweakBackgroundHold()
+            }
             completion?(ok)
         }
     }
@@ -41,6 +52,10 @@ final class QuickLoaderRuntime: ObservableObject {
         engine.stop {
             DispatchQueue.main.async {
                 self.running = false
+                if self.holdingBackground {
+                    self.holdingBackground = false
+                    laramgr.shared.releaseJSTweakBackgroundHold()
+                }
                 completion?()
             }
         }

@@ -92,6 +92,7 @@ final class RepoTweaksStore: ObservableObject {
     @Published var revision = 0
 
     private var engines: [String: JSTweakEngine] = [:]
+    private var jsHoldKeys: Set<String> = []
     private var fetchGeneration: [String: UInt64] = [:]
     private let lock = NSLock()
 
@@ -881,7 +882,8 @@ final class RepoTweaksStore: ObservableObject {
     private var remoteReady: Bool {
         let mgr = laramgr.shared
         return mgr.dsready && mgr.rcready && mgr.sbProc != nil
-            && !mgr.appInBackground && !mgr.lifecycleTeardownInFlight
+            && (!mgr.appInBackground || mgr.backgroundHoldActive)
+            && !mgr.lifecycleTeardownInFlight
             && !mgr.backgroundSuspendInFlight && !mgr.sceneTransitioning
     }
 
@@ -901,11 +903,19 @@ final class RepoTweaksStore: ObservableObject {
             let engine = self.engines[key] ?? JSTweakEngine(label: "repo.\(key.prefix(12))")
             self.engines[key] = engine
             self.runningKeys.insert(key)
+            if !self.jsHoldKeys.contains(key) {
+                self.jsHoldKeys.insert(key)
+                laramgr.shared.retainJSTweakBackgroundHold()
+            }
             let paramTypes = Dictionary(uniqueKeysWithValues: Self.paramsForEngine(url: url, tweak: tweak).map { ($0.name, $0.type.rawValue) })
             engine.run(script: compiled.code, name: tweak.name, values: compiled.values, prefTypes: paramTypes) { [weak self] ok in
                 if !ok || !engine.hasActiveTimers {
-                    self?.runningKeys.remove(key)
-                    self?.revision &+= 1
+                    guard let self else { return }
+                    self.runningKeys.remove(key)
+                    if self.jsHoldKeys.remove(key) != nil {
+                        laramgr.shared.releaseJSTweakBackgroundHold()
+                    }
+                    self.revision &+= 1
                 }
             }
         }
@@ -1013,6 +1023,9 @@ final class RepoTweaksStore: ObservableObject {
                 self.engines.removeValue(forKey: key)
             }
             self.runningKeys.remove(key)
+            if self.jsHoldKeys.remove(key) != nil {
+                laramgr.shared.releaseJSTweakBackgroundHold()
+            }
             self.revision &+= 1
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
@@ -1023,6 +1036,11 @@ final class RepoTweaksStore: ObservableObject {
             for (_, engine) in self.engines { engine.stop() }
             self.engines.removeAll()
             self.runningKeys.removeAll()
+            if !self.jsHoldKeys.isEmpty {
+                let count = self.jsHoldKeys.count
+                self.jsHoldKeys.removeAll()
+                for _ in 0..<count { laramgr.shared.releaseJSTweakBackgroundHold() }
+            }
             self.revision &+= 1
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
@@ -1035,6 +1053,11 @@ final class RepoTweaksStore: ObservableObject {
             for (_, engine) in self.engines { engine.stop() }
             self.engines.removeAll()
             self.runningKeys.removeAll()
+            if !self.jsHoldKeys.isEmpty {
+                let count = self.jsHoldKeys.count
+                self.jsHoldKeys.removeAll()
+                for _ in 0..<count { laramgr.shared.releaseJSTweakBackgroundHold() }
+            }
             let d = UserDefaults.standard
             let dict = d.dictionaryRepresentation()
             for key in dict.keys {
