@@ -2036,7 +2036,7 @@ static int jr_ready(BOOL make, uint64_t *outCtx) {
     *outCtx = scriptsCtx;
     return 0;
 }
-int ch_jinsb_prepare(void) {
+static int jr_prepare_locked(void) {
     if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return -1;
     uint32_t oldSettle = r_settle_us(0);
     // Restore UIKit/Foundation methods that TouchML categories replace.
@@ -2069,14 +2069,32 @@ int ch_jinsb_prepare(void) {
     r_settle_us(oldSettle);
     return rc;
 }
-static NSString *jr_call(NSString *fn, NSArray *args) {
+int ch_jinsb_prepare(void) {
+    if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return -1;
+    if (!ch_remote_begin_operation()) return -10;
+    int rc = jr_prepare_locked();
+    ch_remote_end_operation();
+    return rc;
+}
+static NSString *jr_call_locked(NSString *fn, NSArray *args) {
+    NSString *out = nil;
     uint64_t ctx = 0;
     if (jr_ready(YES, &ctx) != 0) return nil;
     NSData *d = [NSJSONSerialization dataWithJSONObject:args options:0 error:nil];
-    if (!d) return nil;
-    NSString *argText = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
-    NSString *code = [NSString stringWithFormat:@"String(__jinsb.%@(...%@))", fn, argText];
-    return jr_js_eval(ctx, code);
+    if (d) {
+        NSString *argText = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+        if (argText) {
+            NSString *code = [NSString stringWithFormat:@"String(__jinsb.%@(...%@))", fn, argText];
+            out = jr_js_eval(ctx, code);
+        }
+    }
+    return out;
+}
+static NSString *jr_call(NSString *fn, NSArray *args) {
+    if (!ch_remote_begin_operation()) return nil;
+    NSString *out = jr_call_locked(fn, args);
+    ch_remote_end_operation();
+    return out;
 }
 int ch_jinsb_start(NSString *identifier, NSString *prefsJSON, NSString *script, NSString **outResult) {
     if (!identifier.length || !script.length) return -1;
@@ -2100,9 +2118,15 @@ int ch_jinsb_setActive(NSString *identifier, BOOL active) {
     return r ? 0 : -1;
 }
 NSString *ch_jinsb_pollLog(void) {
+    // Poll runs on a 0.5s timer. It must be admitted as a whole operation so
+    // lifecycle suspend waits for an in-flight log RPC before destroying the
+    // synthetic RemoteCall worker; otherwise destroy races the poll and
+    // quarantines the session as an unresolved worker.
+    if (!ch_remote_begin_operation()) return nil;
+    NSString *r = nil;
     uint64_t ctx = 0;
-    if (jr_ready(NO, &ctx) != 0) return nil;
-    NSString *r = jr_call(@"log", @[]);
+    if (jr_ready(NO, &ctx) == 0) r = jr_call_locked(@"log", @[]);
+    ch_remote_end_operation();
     return r.length ? r : nil;
 }
 NSString *ch_jinsb_evaluate(NSString *code) {
@@ -2110,7 +2134,10 @@ NSString *ch_jinsb_evaluate(NSString *code) {
     return jr_call(@"evaluate", @[code]);
 }
 int ch_jinsb_is_available(void) {
+    if (!ch_remote_begin_operation()) return 0;
     uint64_t ctx = 0;
-    return jr_ready(NO, &ctx) == 0 ? 1 : 0;
+    int ok = jr_ready(NO, &ctx) == 0;
+    ch_remote_end_operation();
+    return ok ? 1 : 0;
 }
 

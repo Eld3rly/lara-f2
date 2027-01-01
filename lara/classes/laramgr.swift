@@ -664,11 +664,12 @@ final class laramgr: ObservableObject {
         bumpLifecycleGeneration()
         ch_remote_begin_drain()
         let hadRc = wasRcReadyBeforeLifecycle || rcready || rcrunning || sbProc != nil || ytProc != nil
-        if ds_hw_mte_enabled() != 0 && !rcready && sbProc == nil && ytProc == nil {
-            wasRcReadyBeforeLifecycle = false
-        } else {
-            wasRcReadyBeforeLifecycle = hadRc
-        }
+        // MTE auto-resume is enabled again (0414d0e). Keep a pending RC rebuild
+        // flag across rapid active -> inactive -> active transitions while the
+        // carrier resume from the previous activation is still in flight, or
+        // foreground ends up skipping RemoteCall reinit (build 190 log:
+        // resumeAfterBackground hadRc=0 after the second suspend cleared it).
+        wasRcReadyBeforeLifecycle = hadRc
         let proc = sbProc
         let yt = ytProc
         sbProc = nil
