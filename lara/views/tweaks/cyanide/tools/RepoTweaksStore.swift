@@ -628,6 +628,10 @@ final class RepoTweaksStore: ObservableObject {
             let icon = stringOrEmpty(t["symbol"])
             var unsupported: String? = nil
             let onlyNote = Self.jinsbOnlyNote(only, unsupported: &unsupported)
+            let targetApp = stringOrEmpty(t["app"])
+            if !targetApp.isEmpty {
+                unsupported = "Runs inside \(targetApp); app-targeted injection is not supported yet."
+            }
             tweaks.append(RepoTweakEntry(
                 id: id,
                 name: name,
@@ -1218,10 +1222,11 @@ final class RepoTweaksStore: ObservableObject {
             for tweak in source.tweaks {
                 let d = UserDefaults.standard
                 guard d.bool(forKey: Self.enabledKey(url: source.url, tweakID: tweak.id)) else { continue }
-                guard cachedScriptIsCurrent(url: source.url, tweakID: tweak.id),
+                guard tweak.unsupportedMessage == nil,
+                      cachedScriptIsCurrent(url: source.url, tweakID: tweak.id),
                       let script = cachedScript(url: source.url, tweakID: tweak.id),
                       !Self.scriptRequiresNativeBridge(script) else {
-                    cyLog("RepoTweaks: skipping \(tweak.name) (script missing or out of date)")
+                    cyLog("RepoTweaks: skipping \(tweak.name) (unsupported, script missing or out of date)")
                     continue
                 }
                 let params = self.params(url: source.url, tweakID: tweak.id)

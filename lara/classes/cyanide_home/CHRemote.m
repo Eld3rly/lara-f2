@@ -1870,9 +1870,10 @@ static uint64_t jr_target_dlsym(const char *fn) {
     // pointer signed for its own process and works with invokeUsingIMP.
     if (!fn || !fn[0]) return 0;
     uint64_t name = r_alloc_str(fn);
-    if (!name) return 0;
+    if (!name) { ch_logf("[jinsb] dlsym name alloc failed for %s\n", fn); return 0; }
     uint64_t fp = r_call_stable(R_TIMEOUT, "dlsym", (uint64_t)-2, name, 0,0,0,0,0,0);
     r_free(name);
+    if (!fp) ch_logf("[jinsb] target dlsym failed for %s\n", fn);
     return fp;
 }
 // Execute an arbitrary C function with up to 8 integer/pointer arguments on
@@ -1926,6 +1927,9 @@ static uint64_t jr_c(const char *fn, uint64_t a0, uint64_t a1, uint64_t a2, uint
         uint64_t outBuf = gJinsbCallBuf + 64;
         r_msg(gJinsbCallInv, r_sel("getReturnValue:"), outBuf, 0, 0, 0);
         if (r_last_call_ok()) ch_remote_read(outBuf, &result, sizeof(result));
+        else ch_logf("[jinsb] jr_c %s getReturnValue failed\n", fn);
+    } else {
+        ch_logf("[jinsb] jr_c %s main invoke failed\n", fn);
     }
     pthread_mutex_unlock(&gJinsbMainLock);
     return result;
@@ -1980,7 +1984,11 @@ typedef struct { const char *sel, *types, *extended; int instance; } jr_shown;
 static const char *jr_show_class(const char *cname, const char *pname, const jr_shown *m, int n) {
     uint64_t c = r_class(cname);
     uint64_t js_export = jr_c("objc_getProtocol", r_alloc_str("JSExport"), 0,0,0,0,0,0,0);
-    if (!c || !js_export) return "a class or JSExport is missing";
+    if (!c || !js_export) {
+        ch_logf("[jinsb] protocol setup missing: class=%s c=0x%llx jsExport=0x%llx\n",
+                cname, (unsigned long long)c, (unsigned long long)js_export);
+        return "a class or JSExport is missing";
+    }
     if (jr_c("objc_getProtocol", r_alloc_str(pname), 0,0,0,0,0,0,0)) return NULL;
     for (int i = 0; i < n; i++) {
         uint64_t sel = r_sel(m[i].sel);
@@ -2126,6 +2134,15 @@ static int jr_ready(BOOL make, uint64_t *outCtx) {
 }
 static int jr_prepare_locked(void) {
     if (!ch_remote_get_session() || remote_call_current_pid() <= 0) return -1;
+    // Fast path: the resident JSContext survives on NSInvocation as an
+    // associated object. Do not dlopen TouchML / reinstall protocols on every
+    // later start; a resident that is already alive only needs its context.
+    uint64_t existingInv = r_class("NSInvocation");
+    uint64_t existingKey = r_sel("jinsbResidentEngine");
+    if (existingInv && existingKey) {
+        uint64_t existingCtx = jr_c("objc_getAssociatedObject", existingInv, existingKey, 0,0,0,0,0,0);
+        if (existingCtx) return 0;
+    }
     uint32_t oldSettle = r_settle_us(0);
     // Restore UIKit/Foundation methods that TouchML categories replace.
     static const char *kept[4][2] = {
