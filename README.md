@@ -59,7 +59,7 @@ hardening, device and tweak fixes, diagnostics, and release builds.
 
 | Device | iOS / build | Status | Tested |
 |---|---|---|---|
-| iPhone 17 Pro (`iPhone18,1`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, System/sandbox, RemoteCall, ANE cache scan/clean, lifecycle resume, Unblacklist `mis.db` direct write, MobileGestalt overwrite, tweaks and JS tweaks (RepoTweaks / QuickLoader / Saved Tweaks). |
+| iPhone 17 Pro (`iPhone18,1`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, System/sandbox, RemoteCall, ANE cache scan/clean, lifecycle resume, Unblacklist `mis.db` direct write, MobileGestalt overwrite, tweaks and full jinsb tweaks (SpringBoard resident engine, restart/unload, app-targeted injection into Telegram, RepoTweaks / QuickLoader / Saved Tweaks). |
 | iPhone 14 Pro (`iPhone15,2`) | iOS 27.0.1 (`24A446`) | **Working** | Exploit, RemoteCall, tweaks and JS tweaks (RepoTweaks / QuickLoader / Saved Tweaks). |
 
 #### Verified by community
@@ -104,7 +104,7 @@ Partial reports / known gaps (not counted as fully verified):
   Build 2.2.0 also stops the logger from dropping our own `[terminus]`/`[libkrw]`/`(offs)`/
   `[run]`/`[unblacklist]` lines when their error text contains `com.apple`,
   `Error Domain=` or `NSError` fragments.
-- **jinsb-compatible JS bridge (2.2.2)**: `RepoTweaks` accepts real jinsb `repo.json` sources (`packages[]`, per-package JSON with `script` + `prefs`), maps jinsb `prefs` to lara's parameter UI, and exposes a proxy bridge for `cls()`, `views()`, `obj.method_()/call()`, `after/every` (real stop functions), `pref/onPrefs`, `onSwitch`, `whenGone`, and `device`. `hook()` is emulated for JS-originated calls via a proxy (`fn(self, orig, args...)`) with a 1s refresh of matching views; native SpringBoard callers outside the JS bridge are not swizzled. Enabled RepoTweaks/QuickLoader JS tweaks are tracked in Saved Tweaks. Initial jinsb shim + cross-app RFC contributed by @lxreeeeeeeeenz in PR #10; based on the jinsb API by 34306.
+- **Full jinsb tweak support (2.2.5)**: **jinsb tweaks are supported**, including app-targeted tweaks that inject into other processes. `RepoTweaks` accepts real jinsb `repo.json` sources (`packages[]`), per-package JSON (`script` + `prefs`) and inline scripts. SpringBoard tweaks run in a resident JavaScriptCore + TouchML engine inside SpringBoard with real native method hooks (`hook`, `always`, `filter`), `views`, timers, `pref`/`onPrefs`, `onSwitch`, `whenGone`, `log` and background persistence. Packages with an `"app"` bundle id are injected into the target process itself (for example `Hide Telegram Plaque` → `ph.telegra.Telegraph`): lara launches the app, resolves the exact PID via `SBApplicationController`, attaches a dedicated RemoteCall and starts the same resident engine inside that app. Restart/Inject Again unloads the old script first, stopping its hooks and timers; old cached sources automatically fetch the package JSON to discover `app`. Scripts requiring lara's legacy native bridge (`nativeCallBuff`, `runOnMainEvaluate`, `Native.callSymbol`) remain unsupported. Initial jinsb shim + cross-app RFC contributed by @lxreeeeeeeeenz in PR #10; based on the jinsb API by 34306.
 - **ANE cache cleanup / storage growth fix (2.2.1)**: earlier lara-f2 and fork builds
   (including Better lara-f2 before build 147) generated a new compiler-clone package and
   compile key for every ANE model load. `aned`/`ANECompilerService` kept those compiled
@@ -221,7 +221,7 @@ runtime path.
   paste, and share.
 - **Tweaks & theming** — SpringBoard Customizer, Liquid Glass, dirtyZero, Passcode Themes,
   Card Overwrite, Font Overwrite, MobileGestalt editor, SystemColor Patcher, Show Hidden
-  Icons, App Decrypt, JIT Enabler.
+  Icons, App Decrypt, JIT Enabler, and **jinsb script tweaks** via `RepoTweaks` (see below).
 - **Cyanide Home / Status / Tools ports** — Home Layout Extras, SBCustomizer extras, Gravity
   Lite, Dock/switcher tweaks, status bar and lock-screen tools, script runtime, cleaners,
   and more.
@@ -233,6 +233,37 @@ runtime path.
   RemoteCall state, and filtered `lara.log` excerpts.
 - **Localization** — English, Russian (`ru`), Simplified Chinese (`zh-Hans`), Traditional
   Chinese (`zh-Hant`); selection in Settings → Language.
+
+### jinsb tweaks (RepoTweaks)
+
+**jinsb tweaks are supported**, including tweaks that inject into other app processes.
+
+- `RepoTweaks` reads jinsb `repo.json` feeds (`packages[]`), per-package JSON (`script` +
+  `prefs`) and inline scripts, and maps jinsb preferences to lara's parameter UI.
+- **SpringBoard tweaks** run in a resident JavaScriptCore + TouchML engine inside
+  SpringBoard, with native method hooks (`hook`, `always`, `filter`), `views()`, timers
+  (`after`/`every` with working stop functions), `pref`/`onPrefs`, `onSwitch`, `whenGone`
+  and `log`. They keep running when lara is backgrounded and can be stopped/restarted
+  without a respring.
+- **App-targeted tweaks** are packages with `"app": "bundle.identifier"` in the jinsb source
+  or package JSON (for example `Hide Telegram Plaque` → `ph.telegra.Telegraph`). Enabling
+  the tweak or tapping **Inject Again** opens the target app while lara holds a background
+  task + silent keepalive, looks up the exact target PID via `SBApplicationController`
+  (important when multiple apps share an executable name), attaches a dedicated RemoteCall
+  to that PID, and starts `resident.js` inside the target app. The script then runs and
+  keeps its hooks/timers natively inside that app.
+- **Restart / unload**: `Restart` / `Inject Again` first stops the existing script (hooks
+  are restored to their original implementations, timers are invalidated, `onSwitch(false)`
+  runs), then loads the new one. Disabling removes it from lara's running state and stops
+  the SpringBoard engine.
+- **Cached sources**: old cached jinsb sources that predate the `app` field fetch their
+  package JSON once and remember the target bundle id.
+- **Limitations**: scripts that require lara's legacy native bridge (`nativeCallBuff`,
+  `runOnMainEvaluate`, `Native.callSymbol`) are still rejected. An app-targeted script lives
+  only while its target app is alive; after closing/reopening the app, open lara and tap
+  **Inject Again** (there is no automatic app-launch watcher or launchd persistence). Saved
+  Tweaks startup only auto-starts SpringBoard-targeted jinsb tweaks; app-targeted packages
+  are reported as needing Inject.
 
 ---
 
