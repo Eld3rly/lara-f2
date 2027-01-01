@@ -1939,11 +1939,16 @@ static uint64_t jr_nsstring_class_method(const char *clsName, const char *sel, u
 static NSString *jr_device_json(void) {
     char model[64] = {0}; size_t sz = sizeof(model) - 1;
     sysctlbyname("hw.machine", model, &sz, NULL, 0);
-    NSString *sys = [NSString stringWithFormat:@"%s", "27.0"];
-    CGRect b = UIScreen.mainScreen.bounds;
-    NSDictionary *d = @{ @"model": @(model), @"system": sys,
-                         @"width": @(b.size.width), @"height": @(b.size.height),
-                         @"scale": @(UIScreen.mainScreen.scale),
+    __block CGFloat w = 390, h = 844, scale = 3;
+    __block NSString *sys = nil;
+    void (^readUI)(void) = ^{
+        sys = UIDevice.currentDevice.systemVersion ?: @"27.0";
+        CGRect b = UIScreen.mainScreen.bounds;
+        w = b.size.width; h = b.size.height; scale = UIScreen.mainScreen.scale;
+    };
+    if ([NSThread isMainThread]) readUI(); else dispatch_sync(dispatch_get_main_queue(), readUI);
+    NSDictionary *d = @{ @"model": @(model), @"system": sys ?: @"27.0",
+                         @"width": @(w), @"height": @(h), @"scale": @(scale),
                          @"duo": @(strcmp(model, "iPhone19,4") == 0) };
     NSData *j = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
     return [[NSString alloc] initWithData:j encoding:NSUTF8StringEncoding] ?: @"{}";
@@ -1964,6 +1969,17 @@ static const char *jr_machine(const char *role, uint64_t router, uint64_t *outCt
     if (!ctx) return "no JavaScript context";
     uint64_t mem = jr_c("mmap", 0, MEMORY, 3, 0x1002, (uint64_t)-1, 0, 0, 0);
     if (!mem || (mem & 0xfff)) return "no memory";
+    // resident.js reads three pointers from the shared memory:
+    //   u64[0] = dlsym, u64[1] = -[NSInvocation invokeUsingIMP:], u64[2] = router JSContext.
+    // Without these writes every JS call would jump through address 0 and
+    // crash SpringBoard.
+    uint64_t dlsymName = r_alloc_str("dlsym");
+    uint64_t targetDlsym = dlsymName ? jr_c("dlsym", (uint64_t)-2, dlsymName, 0,0,0,0,0,0) : 0;
+    if (dlsymName) r_free(dlsymName);
+    uint64_t first[3] = { targetDlsym, r_sel("invokeUsingIMP:"), router };
+    if (!first[0] || !first[1] || !ch_remote_write(mem, first, sizeof(first))) {
+        return "no shared bootstrap pointers";
+    }
     uint64_t ref = jr_m(ctx, "JSGlobalContextRef", 0,0,0,0);
     uint64_t buf = jr_c("JSObjectMakeArrayBufferWithBytesNoCopy", ref, mem, MEMORY, 0, 0, 0, 0, 0);
     if (!buf) return "no ArrayBuffer";
@@ -2013,9 +2029,9 @@ static int jr_ready(BOOL make, uint64_t *outCtx) {
     if (bad) { ch_logf("[jinsb] resident protocol setup failed: %s\n", bad); return -2; }
     uint64_t routerCtx = 0, scriptsCtx = 0;
     bad = jr_machine("router", 0, &routerCtx);
-    if (bad) return -3;
+    if (bad) { ch_logf("[jinsb] router machine failed: %s\n", bad ? bad : "unknown"); return -3; }
     bad = jr_machine("scripts", routerCtx, &scriptsCtx);
-    if (bad) return -4;
+    if (bad) { ch_logf("[jinsb] scripts machine failed: %s\n", bad ? bad : "unknown"); return -4; }
     jr_c("objc_setAssociatedObject", nsInv, key, scriptsCtx, 1, 0,0,0,0);
     *outCtx = scriptsCtx;
     return 0;
